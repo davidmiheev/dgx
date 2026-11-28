@@ -11,10 +11,10 @@ repository = "https://github.com/davidmiheev/dgx"
 publish = false
 
 [workspace.dependencies]
-dgraphx-expr = { path = "crates/dgraphx-expr" }
-dgraphx-math = { path = "crates/dgraphx-math" }
-dgraphx-plot = { path = "crates/dgraphx-plot" }
-dgraphx-render = { path = "crates/dgraphx-render" }
+dgx-expr = { path = "crates/dgx-expr" }
+dgx-math = { path = "crates/dgx-math" }
+dgx-plot = { path = "crates/dgx-plot" }
+dgx-render = { path = "crates/dgx-render" }
 glam = "0.34"
 
 [workspace.lints.rust]

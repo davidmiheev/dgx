@@ -8,10 +8,10 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use dgraphx_app::render;
-use dgraphx_app::state::AppState;
-use dgraphx_plot::Quality;
-use dgraphx_render::Canvas;
+use dgx_app::render;
+use dgx_app::state::AppState;
+use dgx_plot::Quality;
+use dgx_render::Canvas;
 
 const USAGE: &str = "usage: dgraphx --dump <file.ppm> [--size <width>x<height>]";
 

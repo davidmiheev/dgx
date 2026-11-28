@@ -21,13 +21,13 @@ the crates hold their types and the C functions still to port.
 
 | Crate | Role | Ported from |
 |---|---|---|
-| [`dgraphx-math`](crates/dgraphx-math) | camera and rotations, interpolation, solvers | `DX.c`, `interpolation.c`, `DGraphX.c` |
-| [`dgraphx-expr`](crates/dgraphx-expr) | expression slots, compiled to thread-safe closures | tinyexpr, `compile_functions` |
-| [`dgraphx-render`](crates/dgraphx-render) | canvas, clipping, raster, shading | `FB_*` in `Xfun.c`, `rasterTriA` |
-| [`dgraphx-plot`](crates/dgraphx-plot) | tessellation per plot type, caches | `DrawGraph3DX`, `ParametricCurve3D`, ... |
-| [`dgraphx-app`](crates/dgraphx-app) | `AppState`, `Command`, `update`, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
+| [`dgx-math`](crates/dgx-math) | camera and rotations, interpolation, solvers | `DX.c`, `interpolation.c`, `DGraphX.c` |
+| [`dgx-expr`](crates/dgx-expr) | expression slots, compiled to thread-safe closures | tinyexpr, `compile_functions` |
+| [`dgx-render`](crates/dgx-render) | canvas, clipping, raster, shading | `FB_*` in `Xfun.c`, `rasterTriA` |
+| [`dgx-plot`](crates/dgx-plot) | tessellation per plot type, caches | `DrawGraph3DX`, `ParametricCurve3D`, ... |
+| [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
 
-Only `dgraphx-app` will depend on windowing crates; everything else runs
+Only `dgx-app` will depend on windowing crates; everything else runs
 headless, so it can be tested in CI. [`tests/golden/`](tests/golden) will hold
 reference data produced by the C version.
 
@@ -37,7 +37,7 @@ Needs Rust 1.85 or newer, and no system libraries for now.
 
 ```sh
 cargo test --workspace
-cargo run -p dgraphx-app -- --dump frame.ppm   # headless frame, 800x700
+cargo run -p dgx-app -- --dump frame.ppm   # headless frame, 800x700
 ```
 
 ## Licence

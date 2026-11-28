@@ -21,12 +21,13 @@ in this separate repository instead, so the plan's layout changes like this:
 | Goldens produced inside the workspace | DGraphX CI produces goldens; a script copies a set into `tests/golden/` here, and `tests/golden/SOURCE` records the DGraphX commit. |
 | At parity: tag `c-final`, delete `c/` | At parity: tag `c-final` in DGraphX and point its README here. |
 | Top-level `benches/` | Benchmarks live in each crate's `benches/` (a virtual workspace has no package of its own). |
+| Crates `dgraphx-math`, `dgraphx-expr`, ... | Crates `dgx-math`, `dgx-expr`, ...; the binary is still `dgraphx`. |
 
 ## Phase 0: scaffold and C reference
 
 - [x] **0.1 (dgx) Scaffold.** Workspace with the five crates of the plan; CI
   runs fmt, clippy, docs, tests on Linux, macOS and Windows, and an MSRV (1.85)
-  check. Ported so far: the camera (`dgraphx-math::camera`, checked against
+  check. Ported so far: the camera (`dgx-math::camera`, checked against
   cases derived by hand, not yet against C), `Canvas` with disjoint row bands
   and PPM output, expression slots with the C defaults, and an
   `AppState`/`Command`/`update` skeleton. `dgraphx --dump frame.ppm` writes a
@@ -45,12 +46,12 @@ in this separate repository instead, so the plan's layout changes like this:
   uploads the goldens as an artifact.
 - [ ] **0.6 (DGraphX)** Baseline benchmarks: frame time per variant at 800x700,
   coarse and full quality.
-- [ ] **0.7 (dgx)** `scripts/sync-goldens.sh <dgraphx-commit>`: import a golden
+- [ ] **0.7 (dgx)** `scripts/sync-goldens.sh <dgx-commit>`: import a golden
   set and write `SOURCE`.
 
 *Exit:* DGraphX CI publishes goldens and this repository can import them.
 
-## Phase 1: foundations (`dgraphx-math`, `dgraphx-expr`)
+## Phase 1: foundations (`dgx-math`, `dgx-expr`)
 
 - [ ] **1.1 Camera against C.** Compare `Camera::initial()` and the scripted
   rotations from 0.4 with the C dumps.
@@ -76,7 +77,7 @@ in this separate repository instead, so the plan's layout changes like this:
 
 *Exit:* the interpolation and solver goldens pass.
 
-## Phase 2: renderer (`dgraphx-render`)
+## Phase 2: renderer (`dgx-render`)
 
 - [ ] **2.1 Draw list.** Triangles (flat colour, or per-vertex attributes plus a
   shader), segments, each with a conservative row range. Plain data, no
@@ -100,7 +101,7 @@ in this separate repository instead, so the plan's layout changes like this:
 
 *Exit:* image goldens for the fixed test meshes pass.
 
-## Phase 3: first vertical slice (`dgraphx-app`, `dgraphx-plot`)
+## Phase 3: first vertical slice (`dgx-app`, `dgx-plot`)
 
 - [ ] **3.1 Windowing decision.** Prototype `winit` + `softbuffer` and `minifb`
   on X11, Wayland, macOS and Windows: HiDPI, resize, input. Record the choice in
@@ -171,7 +172,7 @@ backend ([`GPU.md`](GPU.md)).
 
 - One step, one pull request. When a step changes the C side, link the DGraphX
   pull request.
-- Only `dgraphx-app` may depend on windowing crates. The other crates run
+- Only `dgx-app` may depend on windowing crates. The other crates run
   headless.
 - Tick boxes here and in the plan's parity checklist in the same change.
 - Do not port what the plan lists under "Do not port".
