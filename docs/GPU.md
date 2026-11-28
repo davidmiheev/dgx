@@ -33,7 +33,7 @@ If none applies, stay CPU-only.
    choice (`--renderer auto|cpu|gpu`). `auto` falls back to the CPU, and says
    why, when no adapter is found or the surface cannot be created.
 3. **One scene description.** Both backends consume the same draw list and the
-   same cached meshes. `dgraphx-plot` never knows which backend runs.
+   same cached meshes. `dgx-plot` never knows which backend runs.
 4. **Same picture.** GPU images pass the same tolerance as the C-to-Rust image
    goldens (about 1% of pixels off by more than 8 levels, text masked).
 
@@ -45,7 +45,7 @@ makes a second backend a contained piece of work later:
 - **Draw list as plain data** (step 2.1). No closures in commands: a shader is
   an enum (`Phong`, `Flat`, `Height`) plus parameters. A GPU backend maps the
   enum to a pipeline.
-- **Indexed meshes cached per epoch** (`dgraphx-plot`). Tessellation produces
+- **Indexed meshes cached per epoch** (`dgx-plot`). Tessellation produces
   positions, normals and attributes once per geometry change. On the CPU, a
   camera move then only re-projects; on the GPU the same mesh is a vertex and
   index buffer uploaded once per epoch.
@@ -116,7 +116,7 @@ decided; the rest starts only after G0 says yes.
   "Do now" above, plus a small `Backend` trait implemented by the CPU renderer:
   given the meshes, the draw list and the camera, produce a frame in a target.
   *Exit:* the CPU renderer goes through the trait with no change to the goldens.
-- [ ] **G2. `dgraphx-gpu` crate, headless.** Behind the `gpu` feature: create a
+- [ ] **G2. `dgx-gpu` crate, headless.** Behind the `gpu` feature: create a
   `wgpu` device without a window, render to an offscreen texture, read it back
   into a `Canvas`. CI: Linux installs Mesa's software Vulkan driver (lavapipe,
   package `mesa-vulkan-drivers`) and requests the fallback adapter; Windows can

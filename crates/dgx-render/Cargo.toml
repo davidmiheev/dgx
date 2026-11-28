@@ -1,6 +1,6 @@
 [package]
-name = "dgraphx-math"
-description = "Camera, rotations, interpolation and numerical solvers for DGraphX"
+name = "dgx-render"
+description = "Software z-buffer renderer for DGraphX"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-glam.workspace = true
 
 [lints]
 workspace = true

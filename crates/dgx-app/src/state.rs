@@ -5,9 +5,9 @@
 //! and the remaining rows of the parity checklist land in Phase 3
 //! (`docs/STEPS.md`).
 
-use dgraphx_expr::{Slot, Sources};
-use dgraphx_math::camera::KEY_STEP_DEG;
-use dgraphx_math::{Axis, Camera};
+use dgx_expr::{Slot, Sources};
+use dgx_math::camera::KEY_STEP_DEG;
+use dgx_math::{Axis, Camera};
 
 /// 2D or 3D (`dim` in C). The C version starts in 3D.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

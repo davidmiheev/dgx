@@ -1,6 +1,6 @@
 [package]
-name = "dgraphx-plot"
-description = "Tessellation and caches for each DGraphX plot type"
+name = "dgx-math"
+description = "Camera, rotations, interpolation and numerical solvers for DGraphX"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+glam.workspace = true
 
 [lints]
 workspace = true

@@ -1,5 +1,5 @@
 [package]
-name = "dgraphx-app"
+name = "dgx-app"
 description = "The DGraphX application: state, commands and the window shell"
 version.workspace = true
 edition.workspace = true
@@ -13,10 +13,10 @@ name = "dgraphx"
 path = "src/main.rs"
 
 [dependencies]
-dgraphx-expr.workspace = true
-dgraphx-math.workspace = true
-dgraphx-plot.workspace = true
-dgraphx-render.workspace = true
+dgx-expr.workspace = true
+dgx-math.workspace = true
+dgx-plot.workspace = true
+dgx-render.workspace = true
 
 [lints]
 workspace = true

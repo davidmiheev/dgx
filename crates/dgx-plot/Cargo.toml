@@ -1,6 +1,6 @@
 [package]
-name = "dgraphx-render"
-description = "Software z-buffer renderer for DGraphX"
+name = "dgx-plot"
+description = "Tessellation and caches for each DGraphX plot type"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

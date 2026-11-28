@@ -1,5 +1,5 @@
 [package]
-name = "dgraphx-expr"
+name = "dgx-expr"
 description = "Runtime expression slots for DGraphX"
 version.workspace = true
 edition.workspace = true

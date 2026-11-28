@@ -6,8 +6,8 @@
 
 pub mod state;
 
-use dgraphx_plot::Quality;
-use dgraphx_render::{Canvas, Rgb, rgb};
+use dgx_plot::Quality;
+use dgx_render::{Canvas, Rgb, rgb};
 use state::AppState;
 
 /// Placeholder background until the C colours are ported.
