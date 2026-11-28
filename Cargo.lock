@@ -17,9 +17,14 @@ name = "dgx-expr"
 version = "0.1.0"
 
 [[package]]
+name = "dgx-golden"
+version = "0.1.0"
+
+[[package]]
 name = "dgx-math"
 version = "0.1.0"
 dependencies = [
+ "dgx-golden",
  "glam",
 ]
 

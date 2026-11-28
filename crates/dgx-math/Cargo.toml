@@ -11,5 +11,8 @@ publish.workspace = true
 [dependencies]
 glam.workspace = true
 
+[dev-dependencies]
+dgx-golden.workspace = true
+
 [lints]
 workspace = true
