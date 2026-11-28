@@ -1,0 +1,177 @@
+# Migration steps
+
+The design (goals, architecture, dependencies, validation, risks) is in the
+migration plan, [`RUST-MIGRATION.md` in DGraphX][plan]. This file turns its
+phases into steps you can do one pull request at a time, says which repository
+each step lands in, and is where progress is ticked off.
+
+Every step keeps CI green. A phase is done when its exit criterion holds, not
+when its boxes are ticked.
+
+[plan]: https://github.com/davidmiheev/DGraphX/blob/master/RUST-MIGRATION.md
+
+## Two repositories instead of one
+
+The plan puts the C code in a `c/` folder of the Rust workspace. The port lives
+in this separate repository instead, so the plan's layout changes like this:
+
+| Plan (one repo) | Here (two repos) |
+|---|---|
+| `c/` built and run in CI | DGraphX stays the C reference, with its own CI. |
+| Goldens produced inside the workspace | DGraphX CI produces goldens; a script copies a set into `tests/golden/` here, and `tests/golden/SOURCE` records the DGraphX commit. |
+| At parity: tag `c-final`, delete `c/` | At parity: tag `c-final` in DGraphX and point its README here. |
+| Top-level `benches/` | Benchmarks live in each crate's `benches/` (a virtual workspace has no package of its own). |
+
+## Phase 0: scaffold and C reference
+
+- [x] **0.1 (dgx) Scaffold.** Workspace with the five crates of the plan; CI
+  runs fmt, clippy, docs, tests on Linux, macOS and Windows, and an MSRV (1.85)
+  check. Ported so far: the camera (`dgraphx-math::camera`, checked against
+  cases derived by hand, not yet against C), `Canvas` with disjoint row bands
+  and PPM output, expression slots with the C defaults, and an
+  `AppState`/`Command`/`update` skeleton. `dgraphx --dump frame.ppm` writes a
+  blank frame.
+- [ ] **0.2 (DGraphX)** Turn each row of the parity checklist in the plan into
+  an issue.
+- [ ] **0.3 (both) Define the golden formats** in
+  [`tests/golden/README.md`](../tests/golden/README.md): the image format (PPM,
+  as `Canvas::write_ppm`), the numeric text format, file names per variant and
+  quality, text-region masks.
+- [ ] **0.4 (DGraphX) Headless dump.** `DGRAPHX_DUMP=<dir>` writes the
+  framebuffer and the tessellation and solver data in those formats, then exits.
+  Include scripted camera states (start-up view, a few rotations and drags) so
+  the camera can be checked.
+- [ ] **0.5 (DGraphX)** `Xvfb` smoke test in CI that renders every variant and
+  uploads the goldens as an artifact.
+- [ ] **0.6 (DGraphX)** Baseline benchmarks: frame time per variant at 800x700,
+  coarse and full quality.
+- [ ] **0.7 (dgx)** `scripts/sync-goldens.sh <dgraphx-commit>`: import a golden
+  set and write `SOURCE`.
+
+*Exit:* DGraphX CI publishes goldens and this repository can import them.
+
+## Phase 1: foundations (`dgraphx-math`, `dgraphx-expr`)
+
+- [ ] **1.1 Camera against C.** Compare `Camera::initial()` and the scripted
+  rotations from 0.4 with the C dumps.
+- [ ] **1.2 Interpolation.** Hermite (`interpH`), cubic spline (`interpS`), node
+  placement (uniform, random insert/remove, Chebyshev). Goldens for the
+  coefficients.
+- [ ] **1.3 Solvers.** BVP by shooting and bisection (`solveEq`, `shoot`),
+  Seidel-Gauss, Richardson with 5 Chebyshev parameters, `max_iter` cap. Goldens
+  for grids and iteration counts, and a convergence test (error falls about 4x
+  when `ngrid - 1` doubles). Do not copy the C bugs: equation 1 is labelled
+  `exp(x)` but solved with `100 sin(20x)`, and `solveEq` writes `res.txt` and
+  prints every frame.
+- [ ] **1.4 Expression engine benchmark.** `exmex`, `evalexpr` and a small
+  hand-written parser compiling to closures, on about 330k evaluations (one
+  surface rebuild). Criteria: speed, `Send + Sync`, error positions, symbolic
+  derivatives (exact normals and `df`), maintenance. Record the choice in
+  `docs/decisions/0001-expression-engine.md`.
+- [ ] **1.5 Expression compile API.** Source to `Fn + Send + Sync` per `Slot`,
+  `ParseError` with a position, NaN where undefined, previous expression kept on
+  error. A `cargo-fuzz` target for the parser.
+- [ ] **1.6 Property tests** (`proptest`): rotations stay orthonormal under random
+  drags; replace the hand-rolled loop in the camera tests.
+
+*Exit:* the interpolation and solver goldens pass.
+
+## Phase 2: renderer (`dgraphx-render`)
+
+- [ ] **2.1 Draw list.** Triangles (flat colour, or per-vertex attributes plus a
+  shader), segments, each with a conservative row range. Plain data, no
+  closures: a shader is an enum with parameters, so commands are `Send` and a
+  GPU backend could consume the same list ([`GPU.md`](GPU.md), step G1).
+- [ ] **2.2 Near-plane clipping** in camera space (`rasterTriA`): clip against
+  `Camera::near_w()`, interpolate attributes, fan-triangulate. Property test: no
+  output vertex has `w < near_w`.
+- [ ] **2.3 Triangle raster.** Bounding box and edge functions, depth `1/w`
+  (larger is nearer), perspective-correct attributes. Property test: an affine
+  3D attribute is reproduced exactly.
+- [ ] **2.4 Segment raster** as `fbSegRast`: pixel row `(y + 0.5)` truncated,
+  strict `q >` depth test.
+- [ ] **2.5 Shading.** The 64x32 table (`pallette`, `SetShadingColor`), rebuilt
+  only when its inputs change; Phong, flat and colour-by-height.
+- [ ] **2.6 Banded flush.** Bin commands into 32-row bands keeping submission
+  order, draw bands with `rayon` behind a default-on `parallel` feature, serial
+  otherwise. Test: parallel output equals serial output exactly.
+- [ ] **2.7 Image comparison helper** and PNG export behind an `export` feature.
+- [ ] **2.8 Benchmarks** (`criterion`) on fixed test meshes.
+
+*Exit:* image goldens for the fixed test meshes pass.
+
+## Phase 3: first vertical slice (`dgraphx-app`, `dgraphx-plot`)
+
+- [ ] **3.1 Windowing decision.** Prototype `winit` + `softbuffer` and `minifb`
+  on X11, Wayland, macOS and Windows: HiDPI, resize, input. Record the choice in
+  `docs/decisions/`.
+- [ ] **3.2 Window shell.** Present the `Canvas`, handle resize and scale
+  factor, exit non-zero when no window can be created.
+- [ ] **3.3 Keymap.** A table from keys to `Command`; complete `Command` and
+  `update` for the keyboard rows of the checklist.
+- [ ] **3.4 Mouse and camera modes.** Trackball drag, right-drag distance, wheel
+  zoom; add a turntable mode and decide the default.
+- [ ] **3.5 Event loop.** Coalesce motion, cap redraws at about 30 fps and carry
+  skipped redraws over, coarse frames during input and a full frame after 40 ms
+  of quiet, never left coarse.
+- [ ] **3.6 Variant 1.** Tessellate `z = u(x, y)` on [-5, 5]², cached per
+  epoch, stride 2 when coarse, on `rayon`. Decide whether `v` and `w` are drawn
+  too.
+- [ ] **3.7 Text.** Embedded bitmap font (check its licence), title and help
+  screen.
+- [ ] **3.8 In-window expression editor.** A one-line field drawn on the canvas;
+  shows the error position and keeps the previous expression on error.
+
+*Exit:* the variant-1, keyboard, mouse and behaviour rows of the checklist pass.
+
+## Phase 4: parity
+
+- [ ] **4.1 Variant 2:** tube along `(cx, cy, cz)(t)`, t in [0, 10π]:
+  parallel-transport frames, one-sided differences at domain edges, gaps over
+  NaN spans, backface culling.
+- [ ] **4.2 Variant 3:** parametric surface on [-π, π]².
+- [ ] **4.3 Variant 4:** polyhedron from `data.txt` (at most 100 faces and 10
+  vertices per face); parse errors as `Result`, a bad file returns to the title
+  screen with a message.
+- [ ] **4.4 Variants 5-7:** solver grids with grid size, error, iteration count
+  and time labels; `+`/`-` grid size (10..100); `Tab`.
+- [ ] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and
+  surface iso-curves.
+- [ ] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
+  `(cx, cy)(t)`, Hermite and spline with node controls, BVP solution with its
+  label; pan and zoom with keys and mouse.
+- [ ] **4.7 Start-up options:** replace the unreachable stdin prompts with CLI
+  flags or in-app settings (open decision).
+- [ ] **4.8 Parity review.** Image goldens for every variant; frame times against
+  the C baseline from 0.6 (target: at least 30 fps at full quality for variants
+  1 and 3 at 800x700 on 4 cores).
+- [ ] **4.9 Retire C (DGraphX).** Tag `c-final`, point the README here, freeze
+  the last golden set.
+
+*Exit:* the whole checklist passes.
+
+## Phase 5: new features (only after parity)
+
+Export (PNG, then SVG and PDF), multiple views, animation with a time
+variable, CLI and config file (`clap`, `serde`), web build, and an optional GPU
+backend ([`GPU.md`](GPU.md)).
+
+## Open decisions
+
+| Decision | Settled in | Recorded in |
+|---|---|---|
+| Expression engine | 1.4 | `docs/decisions/0001-expression-engine.md` |
+| `winit` + `softbuffer` or `minifb` | 3.1 | `docs/decisions/` |
+| Default camera mode: trackball or turntable | 3.4 | `docs/decisions/` |
+| Whether variant 1 also draws `v` and `w` | 3.6 | the checklist |
+| CLI flags or in-app settings at start-up | 4.7 | `docs/decisions/` |
+| GPU backend, yes or no | after 4.8 | [`GPU.md`](GPU.md), step G0 |
+
+## Conventions
+
+- One step, one pull request. When a step changes the C side, link the DGraphX
+  pull request.
+- Only `dgraphx-app` may depend on windowing crates. The other crates run
+  headless.
+- Tick boxes here and in the plan's parity checklist in the same change.
+- Do not port what the plan lists under "Do not port".

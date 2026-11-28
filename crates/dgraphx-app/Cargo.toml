@@ -1,0 +1,22 @@
+[package]
+name = "dgraphx-app"
+description = "The DGraphX application: state, commands and the window shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dgraphx"
+path = "src/main.rs"
+
+[dependencies]
+dgraphx-expr.workspace = true
+dgraphx-math.workspace = true
+dgraphx-plot.workspace = true
+dgraphx-render.workspace = true
+
+[lints]
+workspace = true
