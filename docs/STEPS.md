@@ -63,15 +63,20 @@ in this separate repository instead, so the plan's layout changes like this:
   rotations agree to 1e-9 (C's degree constant is truncated, so not to 1e-10),
   distances exactly. Note for the keymap (3.3): in 3D, `C`/`V` and the wheel
   move the camera, not the screen; only `f` + `Up`/`Down` moves the screen.
-- [ ] **1.2 Interpolation.** Hermite (`interpH`), cubic spline (`interpS`), node
-  placement (uniform, random insert/remove, Chebyshev). Goldens for the
-  coefficients.
-- [ ] **1.3 Solvers.** BVP by shooting and bisection (`solveEq`, `shoot`),
-  Seidel-Gauss, Richardson with 5 Chebyshev parameters, `max_iter` cap. Goldens
-  for grids and iteration counts, and a convergence test (error falls about 4x
-  when `ngrid - 1` doubles). Do not copy the C bugs: equation 1 is labelled
-  `exp(x)` but solved with `100 sin(20x)`, and `solveEq` writes `res.txt` and
-  prints every frame.
+- [x] **1.2 Interpolation** (`dgx-math::interp`). Hermite, cubic spline,
+  uniform and Chebyshev nodes; nodes and coefficients match C to about 1e-14.
+  Random node insertion (C's mode 2) is not ported: only the unreachable
+  start-up prompts select it. The port found a C bug: the spline was wrong on
+  non-uniform nodes (its second derivative jumped by up to 0.5); fixed in both,
+  with a new golden scene, `2d-2-chebyshev`.
+- [x] **1.3 Solvers** (`dgx-math::bvp`, `dgx-math::solvers`). The BVP by shooting
+  and bisection matches C to about 1e-14 for all three equations; Seidel-Gauss
+  and Richardson match C's iteration counts exactly and its grids to about
+  1e-12 (C truncates π). Unit tests: O(h²) convergence, the BVP scheme and
+  integral condition, both solvers reaching the same grid. Equation labels come
+  from the equation (the C label for equation 1 said `exp(x)`; fixed in C too);
+  no `res.txt`, no printing. Seidel-Gauss keeps two C quirks that only affect
+  its speed, documented in the module.
 - [ ] **1.4 Expression engine benchmark.** `exmex`, `evalexpr` and a small
   hand-written parser compiling to closures, on about 330k evaluations (one
   surface rebuild). Criteria: speed, `Send + Sync`, error positions, symbolic
