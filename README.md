@@ -14,8 +14,9 @@ machines.
 
 ## Status
 
-Phase 0, scaffold. There is no window yet. The camera is ported; the rest of
-the crates hold their types and the C functions still to port.
+Phases 0 and 1. There is no window yet. The camera is ported and matches the
+C version; the rest of the crates hold their types and the C functions still
+to port.
 
 ## Layout
 
@@ -26,10 +27,12 @@ the crates hold their types and the C functions still to port.
 | [`dgx-render`](crates/dgx-render) | canvas, clipping, raster, shading | `FB_*` in `Xfun.c`, `rasterTriA` |
 | [`dgx-plot`](crates/dgx-plot) | tessellation per plot type, caches | `DrawGraph3DX`, `ParametricCurve3D`, ... |
 | [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
+| [`dgx-golden`](crates/dgx-golden) | reader for the golden data (test support) | |
 
 Only `dgx-app` will depend on windowing crates; everything else runs
-headless, so it can be tested in CI. [`tests/golden/`](tests/golden) will hold
-reference data produced by the C version.
+headless, so it can be tested in CI. [`tests/golden/`](tests/golden) holds
+reference data produced by the C version's headless dump; regenerate it with
+`scripts/sync-goldens.sh <path-to-DGraphX>`.
 
 ## Build
 
