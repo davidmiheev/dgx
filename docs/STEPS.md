@@ -18,7 +18,7 @@ in this separate repository instead, so the plan's layout changes like this:
 | Plan (one repo) | Here (two repos) |
 |---|---|
 | `c/` built and run in CI | DGraphX stays the C reference, with its own CI. |
-| Goldens produced inside the workspace | DGraphX CI produces goldens; a script copies a set into `tests/golden/` here, and `tests/golden/SOURCE` records the DGraphX commit. |
+| Goldens produced inside the workspace | DGraphX's headless dump produces them; `scripts/sync-goldens.sh` builds a DGraphX checkout, runs the dump and copies the set into `tests/golden/`, and `tests/golden/SOURCE` records the commit. Numeric goldens are committed, images are regenerated. |
 | At parity: tag `c-final`, delete `c/` | At parity: tag `c-final` in DGraphX and point its README here. |
 | Top-level `benches/` | Benchmarks live in each crate's `benches/` (a virtual workspace has no package of its own). |
 | Crates `dgraphx-math`, `dgraphx-expr`, ... | Crates `dgx-math`, `dgx-expr`, ...; the binary is still `dgraphx`. |
@@ -27,34 +27,42 @@ in this separate repository instead, so the plan's layout changes like this:
 
 - [x] **0.1 (dgx) Scaffold.** Workspace with the five crates of the plan; CI
   runs fmt, clippy, docs, tests on Linux, macOS and Windows, and an MSRV (1.85)
-  check. Ported so far: the camera (`dgx-math::camera`, checked against
-  cases derived by hand, not yet against C), `Canvas` with disjoint row bands
+  check. Ported so far: the camera (`dgx-math::camera`), `Canvas` with disjoint row bands
   and PPM output, expression slots with the C defaults, and an
   `AppState`/`Command`/`update` skeleton. `dgraphx --dump frame.ppm` writes a
   blank frame.
 - [ ] **0.2 (DGraphX)** Turn each row of the parity checklist in the plan into
   an issue.
-- [ ] **0.3 (both) Define the golden formats** in
-  [`tests/golden/README.md`](../tests/golden/README.md): the image format (PPM,
-  as `Canvas::write_ppm`), the numeric text format, file names per variant and
-  quality, text-region masks.
-- [ ] **0.4 (DGraphX) Headless dump.** `DGRAPHX_DUMP=<dir>` writes the
-  framebuffer and the tessellation and solver data in those formats, then exits.
-  Include scripted camera states (start-up view, a few rotations and drags) so
-  the camera can be checked.
+- [x] **0.3 (both) Golden formats**, specified in
+  [`tests/golden/README.md`](../tests/golden/README.md): the scene script,
+  PPM images, the numeric text format and the value names.
+- [x] **0.4 (DGraphX) Headless dump.** `DGRAPHX_DUMP=<dir>` replays
+  `dump-scenes.txt` (33 scenes: every variant in both modes, render toggles,
+  keyboard rotation, trackball drag, distance, zoom, node controls, 2D pan and
+  zoom, solver grid size) and writes images, state, camera, interpolation,
+  BVP and solver data, and sampled default expressions. It found a C bug on
+  the way: axis labels stayed on screen after the axes were hidden.
 - [ ] **0.5 (DGraphX)** `Xvfb` smoke test in CI that renders every variant and
-  uploads the goldens as an artifact.
+  uploads the goldens as an artifact. The workflow is written; it has not run
+  yet because GitHub Actions jobs on this account fail to start.
 - [ ] **0.6 (DGraphX)** Baseline benchmarks: frame time per variant at 800x700,
   coarse and full quality.
-- [ ] **0.7 (dgx)** `scripts/sync-goldens.sh <dgx-commit>`: import a golden
-  set and write `SOURCE`.
+- [x] **0.7 (dgx)** `scripts/sync-goldens.sh <DGraphX checkout>`: build, dump,
+  import, write `SOURCE`. `dgx-golden` reads the numeric files; its tests check
+  the committed set is complete and pinned to a clean commit.
+- [ ] **0.8 (DGraphX) Tessellation dumps.** Vertices per plot type (`gv`/`gm`,
+  `pgv`, `rings`, polytope faces) and the camera placement each variant
+  computes, for steps 3.6 and 4.1-4.4.
 
-*Exit:* DGraphX CI publishes goldens and this repository can import them.
+*Exit:* goldens can be produced from a pinned DGraphX commit and imported here.
 
 ## Phase 1: foundations (`dgx-math`, `dgx-expr`)
 
-- [ ] **1.1 Camera against C.** Compare `Camera::initial()` and the scripted
-  rotations from 0.4 with the C dumps.
+- [x] **1.1 Camera against C.** `dgx-math/tests/golden_camera.rs` replays the
+  start-up view, keyboard rotation, trackball drag, distance and zoom scenes:
+  rotations agree to 1e-9 (C's degree constant is truncated, so not to 1e-10),
+  distances exactly. Note for the keymap (3.3): in 3D, `C`/`V` and the wheel
+  move the camera, not the screen; only `f` + `Up`/`Down` moves the screen.
 - [ ] **1.2 Interpolation.** Hermite (`interpH`), cubic spline (`interpS`), node
   placement (uniform, random insert/remove, Chebyshev). Goldens for the
   coefficients.

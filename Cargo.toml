@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 dgx-expr = { path = "crates/dgx-expr" }
+dgx-golden = { path = "crates/dgx-golden" }
 dgx-math = { path = "crates/dgx-math" }
 dgx-plot = { path = "crates/dgx-plot" }
 dgx-render = { path = "crates/dgx-render" }
