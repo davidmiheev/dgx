@@ -14,9 +14,9 @@ machines.
 
 ## Status
 
-Phases 0 and 1. There is no window yet. The camera is ported and matches the
-C version; the rest of the crates hold their types and the C functions still
-to port.
+Phase 1. There is no window yet. `dgx-math` is ported and matches the C
+version: camera, interpolation, the boundary value problem and the grid
+solvers. The other crates hold their types and the C functions still to port.
 
 ## Layout
 
