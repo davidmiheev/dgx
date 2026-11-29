@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Standalone benchmark for decision 0001; its dependencies stay out of the workspace.
+exclude = ["benches/expr-engines"]
 
 [workspace.package]
 version = "0.1.0"

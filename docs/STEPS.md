@@ -77,11 +77,12 @@ in this separate repository instead, so the plan's layout changes like this:
   from the equation (the C label for equation 1 said `exp(x)`; fixed in C too);
   no `res.txt`, no printing. Seidel-Gauss keeps two C quirks that only affect
   its speed, documented in the module.
-- [ ] **1.4 Expression engine benchmark.** `exmex`, `evalexpr` and a small
-  hand-written parser compiling to closures, on about 330k evaluations (one
-  surface rebuild). Criteria: speed, `Send + Sync`, error positions, symbolic
-  derivatives (exact normals and `df`), maintenance. Record the choice in
-  `docs/decisions/0001-expression-engine.md`.
+- [ ] **1.4 Expression engine benchmark.** Done; awaiting approval of
+  [`docs/decisions/0001-expression-engine.md`](decisions/0001-expression-engine.md):
+  a hand-written parser with tinyexpr's grammar, compiled to closures. It is
+  the only candidate that matches tinyexpr on all 57 corpus cases, and it is
+  about 2x faster than C tinyexpr and `exmex` per evaluation. `evalexpr` is
+  AGPL-3.0 from version 12. Evidence: [`benches/expr-engines`](../benches/expr-engines).
 - [ ] **1.5 Expression compile API.** Source to `Fn + Send + Sync` per `Slot`,
   `ParseError` with a position, NaN where undefined, previous expression kept on
   error. A `cargo-fuzz` target for the parser.
