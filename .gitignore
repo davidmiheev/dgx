@@ -1,4 +1,5 @@
 /target
+/benches/*/target/
 /*.ppm
 /*.png
 /tests/golden/images/
