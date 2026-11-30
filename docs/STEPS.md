@@ -112,21 +112,28 @@ own: replay a dump through the Rust code and compare colour and depth with
 C's, bit for bit. `scripts/replay_fb.py` and `tests/golden/README.md` spell
 out the exact arithmetic.
 
-- [ ] **2.1 Draw list.** Triangles (flat colour, or per-vertex attributes plus a
-  shader), segments, each with a conservative row range. Plain data, no
-  closures: a shader is an enum with parameters, so commands are `Send` and a
-  GPU backend could consume the same list ([`GPU.md`](GPU.md), step G1).
+- [x] **2.1 Draw list** (`dgx-render::draw`). Flat triangles, shaded triangles
+  (per-vertex attributes and a `Shader` enum), segments; `Command::rows` gives
+  the conservative row range for binning. Plain data, so a GPU backend could
+  consume the same list ([`GPU.md`](GPU.md), step G1).
 - [ ] **2.2 Near-plane clipping** in camera space (`rasterTriA`): clip against
   `Camera::near_w()`, interpolate attributes, fan-triangulate. Property test: no
   output vertex has `w < near_w`.
-- [ ] **2.3 Triangle raster.** Bounding box and edge functions, depth `1/w`
-  (larger is nearer), perspective-correct attributes. Property test: an affine
-  3D attribute is reproduced exactly. Golden: `3d-1-flat` replays bit for bit.
-- [ ] **2.4 Segment raster** as `fbSegRast`: pixel row `(y + 0.5)` truncated,
-  strict `q >` depth test. Golden: `3d-1-axes` segments.
-- [ ] **2.5 Shading.** The 64x32 table (`pallette`, `SetShadingColor`), rebuilt
-  only when its inputs change; Phong, flat and colour-by-height. Golden: the
-  dumped palettes, then `3d-1`, `3d-1-height`, `3d-2`, `3d-3` replay bit for bit.
+- [x] **2.3 Triangle raster** (`dgx-render::raster`). Bounding box and edge
+  functions, depth `1/w` (larger is nearer), perspective-correct attributes,
+  strict depth test. C's x86 `(int)` conversion (`INT_MIN` for NaN or out of
+  range) is emulated, since off-screen geometry depends on it. Unit tests:
+  pixel-centre coverage, depth order and ties, degenerate and off-screen
+  triangles, perspective-correct depth reproduced.
+- [x] **2.4 Segment raster**, as `fbSegRast`.
+- [x] **2.5a Shaders** (`dgx-render::shade`): Phong and colour-by-height in C's
+  single-precision arithmetic.
+- **Golden for 2.3-2.5a:** all eight rasterizer dumps (Phong, flat, height,
+  axes, tube, parametric surface, polytope, solver; up to 102k commands each)
+  replay bit for bit in colour and depth (`dgx-render/tests/replay.rs`). The
+  test catches off-by-a-fraction pixel centres or segment rounding.
+- [ ] **2.5b Palette.** The 64x32 table (`pallette`, `SetShadingColor`), rebuilt
+  only when its inputs change. Golden: the palettes in the dumps.
 - [ ] **2.6 Banded flush.** Bin commands into 32-row bands keeping submission
   order, draw bands with `rayon` behind a default-on `parallel` feature, serial
   otherwise. Test: parallel output equals serial output exactly.

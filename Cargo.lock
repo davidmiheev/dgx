@@ -57,6 +57,9 @@ version = "0.1.0"
 [[package]]
 name = "dgx-render"
 version = "0.1.0"
+dependencies = [
+ "dgx-golden",
+]
 
 [[package]]
 name = "getrandom"
