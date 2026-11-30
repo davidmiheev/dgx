@@ -9,7 +9,8 @@ tests/golden/
 ├── SOURCE          # the DGraphX commit the set was generated from
 ├── scenes.txt      # the scene script that produced it (DGraphX's dump-scenes.txt)
 ├── numeric/        # one text file per scene, plus expressions.txt   (committed)
-└── images/         # one PPM per scene                               (not committed)
+├── images/         # one PPM per scene                               (not committed)
+└── fb/             # rasterizer dumps of `raster` scenes             (not committed)
 ```
 
 ## Updating
@@ -27,9 +28,10 @@ libx11-dev xvfb xfonts-base`).
 
 Never edit goldens by hand. Regenerate them and commit `SOURCE` with them.
 
-Images (about 1.6 MB each) are not committed: run the script to get them for
-the commit in `SOURCE`. The image tests (step 2.7 in `docs/STEPS.md`) will run
-it in CI.
+Images (about 1.6 MB each) and rasterizer dumps (up to ~17 MB per scene) are
+not committed: run the script to get them for the commit in `SOURCE`. Tests
+that need them skip when they are absent; the image tests (Phase 2 in
+`docs/STEPS.md`) will run the script in CI.
 
 ## Scene script (`scenes.txt`)
 
@@ -43,6 +45,7 @@ title screen, at 800x700.
 | `scroll up\|down [count]` | Mouse wheel (buttons 4 and 5) at the window centre. |
 | `shot <scene>` | Draw a full-quality frame and write `numeric/<scene>.txt` and `images/<scene>.ppm`. |
 | `coarse <scene>` | The same, drawn as a coarse (interactive) frame. |
+| `raster <scene>` | Like `shot`, and also dump the rasterizer's input and output for the frame to `fb/` (below). |
 
 Every input that asks for a redraw is followed by a full-quality redraw, as
 the interactive program does once input stops. To reproduce a scene, replay
@@ -102,6 +105,46 @@ at `x = -5 + i/4`, `i = 0..40` (`x = 0` is a pole: `nan`); `expr.u`, `expr.v`,
 `expr.w` at integer `x, y` in [-5, 5]; `expr.cx`, `expr.cy`, `expr.cz` at
 `t = 10πi/40`; `expr.px`, `expr.py`, `expr.pz` at `t, s = -π + πk/4`. The C
 code's π is `3.14159265358`; use the inputs as written, not your own grid.
+
+## Rasterizer dumps (`fb/`)
+
+For each `raster` scene, three files hold the C rasterizer's input and output
+for that frame, so a rasterizer can be checked on its own:
+
+- `<scene>.cmds`: the commands, the light and the palette;
+- `<scene>.ppm`: the colour buffer the commands produced, before any text was
+  drawn, as a binary PPM;
+- `<scene>.depth`: the depth buffer, `width * height` little-endian `f32`
+  (`1/w`, larger is nearer, 0 where nothing was drawn).
+
+`<scene>.cmds` is little-endian:
+
+| Bytes | Content |
+|---|---|
+| 8 | `DGXFB001` |
+| 4 x u32 | width, height, background `0x00RRGGBB`, command count |
+| 3 x f32 | the unit light vector, as the Phong shader reads it |
+| 2048 x u32 | the palette, `0x00RRGGBB`, index `diffuse * 32 + specular` |
+| 176 per command | u8 type (0 flat triangle, 1 shaded triangle, 2 segment), u8 shader (0 none, 1 Phong, 2 height), u8 attributes per vertex, u8 0, u32 colour `0x00RRGGBB` (flat triangle, segment), f64 x[3], f64 y[3], f64 q[3] (a segment uses two vertices), f32 attributes[3][8] |
+
+Commands are in submission order. The depth test is strict (`q > depth`), so
+order decides ties. `crates/dgx-golden/src/fb.rs` reads the dumps, and
+`scripts/replay_fb.py` replays them in numpy, reproducing both buffers bit for
+bit: it is the executable reference for the arithmetic below.
+
+- Triangles cover pixel `(x, y)` when the barycentric weights at its centre,
+  `(x + 0.5, y + 0.5)`, are all `>= 0` (computed in f64). Depth is the weighted
+  `q`, rounded to f32.
+- A shaded triangle interpolates its attributes perspective-correctly in f64
+  (`w_i q_i / q`), rounds them to f32, and shades in f32.
+  - Phong: normalise the normal and the view vector, flip the normal to face
+    the view, then look up `palette[idx(n·l, 64) * 32 + idx(r·v, 32)]`, where
+    `idx(t, n) = clamp(trunc((t/2 + 0.5) n), 0, n - 1)`.
+  - Height: `palette[trunc((0.5 + atan(a0)/π) * 64) * 32]`, where π is C's
+    `3.14159265358`.
+- A segment takes `max(|dx|, |dy|)` steps. It writes pixel
+  `(trunc(x + 0.5), trunc(y + 0.5))` with f32 depth, sequentially (truncation
+  toward zero).
 
 ## Comparing
 

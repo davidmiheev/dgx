@@ -49,3 +49,24 @@ fn source_is_a_clean_commit() {
         "SOURCE must be a full commit hash from a clean checkout, got '{commit}'"
     );
 }
+
+/// The rasterizer dumps are not committed; check them when they were synced.
+#[test]
+fn raster_dumps_parse_when_present() {
+    if !dgx_golden::fb::available() {
+        eprintln!("tests/golden/fb not present; run scripts/sync-goldens.sh to check it");
+        return;
+    }
+    let script = fs::read_to_string(dgx_golden::dir().join("scenes.txt")).unwrap();
+    let raster: Vec<&str> = script
+        .lines()
+        .filter_map(|l| l.strip_prefix("raster "))
+        .map(str::trim)
+        .collect();
+    assert!(!raster.is_empty(), "the scene script has no raster scenes");
+    for scene in raster {
+        let (frame, buffers) = dgx_golden::fb::load(scene).expect("dump present");
+        assert!(!frame.commands.is_empty(), "{scene}: no commands");
+        assert_eq!(buffers.colour.len(), frame.width * frame.height, "{scene}");
+    }
+}

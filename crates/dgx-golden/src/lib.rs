@@ -6,6 +6,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+pub mod fb;
+
 /// One named value: a row-major matrix of numbers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Value {
@@ -160,7 +162,7 @@ pub fn load(name: &str) -> Golden {
     parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// The scenes a script writes (`shot` and `coarse` commands), in order.
+/// The scenes a script writes (`shot`, `coarse` and `raster` commands), in order.
 pub fn scene_names(script: &str) -> Vec<String> {
     script
         .lines()
@@ -168,7 +170,7 @@ pub fn scene_names(script: &str) -> Vec<String> {
             let line = line.split('#').next().unwrap_or("");
             let mut words = line.split_whitespace();
             match (words.next(), words.next()) {
-                (Some("shot" | "coarse"), Some(name)) => Some(name.to_owned()),
+                (Some("shot" | "coarse" | "raster"), Some(name)) => Some(name.to_owned()),
                 _ => None,
             }
         })
@@ -229,8 +231,8 @@ mod tests {
 
     #[test]
     fn scene_names_skip_comments() {
-        let script = "# shot no\nshot a\nkey 1 # shot no\n  coarse b\nshotx c\n";
-        assert_eq!(scene_names(script), ["a", "b"]);
+        let script = "# shot no\nshot a\nkey 1 # shot no\n  coarse b\nshotx c\nraster d\n";
+        assert_eq!(scene_names(script), ["a", "b", "d"]);
     }
 
     #[test]
