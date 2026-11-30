@@ -68,7 +68,7 @@ impl fmt::Display for Error {
 // ---------------------------------------------------------------- builtins
 
 fn fac(a: f64) -> f64 {
-    if a < 0.0 {
+    if a.is_nan() || a < 0.0 {
         return f64::NAN;
     }
     if a > u32::MAX as f64 {
@@ -86,7 +86,8 @@ fn fac(a: f64) -> f64 {
 }
 
 fn ncr(n: f64, r: f64) -> f64 {
-    if n < 0.0 || r < 0.0 || n < r {
+    // NaN would truncate to 0 and underflow below (found by fuzzing dgx-expr).
+    if n.is_nan() || r.is_nan() || n < 0.0 || r < 0.0 || n < r {
         return f64::NAN;
     }
     if n > u32::MAX as f64 || r > u32::MAX as f64 {

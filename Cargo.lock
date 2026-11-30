@@ -15,6 +15,9 @@ dependencies = [
 [[package]]
 name = "dgx-expr"
 version = "0.1.0"
+dependencies = [
+ "dgx-golden",
+]
 
 [[package]]
 name = "dgx-golden"

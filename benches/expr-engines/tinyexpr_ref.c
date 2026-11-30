@@ -1,10 +1,10 @@
 // Reference results for the compatibility corpus, from the real tinyexpr.
 //
 //   cc -O2 -o tinyexpr_ref tinyexpr_ref.c <DGraphX>/tinyexpr.c -I<DGraphX> -lm
-//   ./tinyexpr_ref > src/corpus.rs
+//   ./tinyexpr_ref > ../../crates/dgx-expr/tests/data/tinyexpr_corpus.rs
 //
 // Every expression is compiled with variables x and y and evaluated at
-// x = 0.7, y = -1.3. Keep this list and src/corpus.rs in sync by regenerating.
+// x = 0.7, y = -1.3. dgx-expr's tests and the benchmark both read the output.
 
 #include <math.h>
 #include <stdio.h>

@@ -5,7 +5,7 @@
 //! and the remaining rows of the parity checklist land in Phase 3
 //! (`docs/STEPS.md`).
 
-use dgx_expr::{Slot, Sources};
+use dgx_expr::{Exprs, ParseError, Slot};
 use dgx_math::camera::KEY_STEP_DEG;
 use dgx_math::{Axis, Camera};
 
@@ -74,8 +74,11 @@ pub struct AppState {
     pub rotation_axis: Axis,
     /// Render toggles.
     pub flags: Flags,
-    /// Expression sources.
-    pub sources: Sources,
+    /// The expressions, compiled.
+    pub exprs: Exprs,
+    /// Why the last expression the user entered was rejected, if it was. The
+    /// slot kept its previous expression. Cleared by the next accepted one.
+    pub expr_error: Option<(Slot, ParseError)>,
     /// Bumped on every change that invalidates tessellation caches
     /// (`renderEpoch` in C).
     pub epoch: u64,
@@ -89,7 +92,8 @@ impl Default for AppState {
             camera: Camera::initial(),
             rotation_axis: Axis::Z,
             flags: Flags::default(),
-            sources: Sources::default(),
+            exprs: Exprs::default(),
+            expr_error: None,
             epoch: 0,
         }
     }
@@ -124,7 +128,8 @@ pub enum Command {
     Zoom(f64),
     /// Flip a render toggle.
     Toggle(Flag),
-    /// Store a new source for `slot`. The caller has already compiled it.
+    /// Compile and store a new source for `slot`. If it does not compile,
+    /// the slot keeps its expression and [`AppState::expr_error`] says why.
     SetSource {
         /// Which expression.
         slot: Slot,
@@ -196,11 +201,17 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             *value = !*value;
             Redraw::Frame
         }
-        Command::SetSource { slot, source } => {
-            state.sources.set(slot, source);
-            state.epoch += 1;
-            Redraw::Geometry
-        }
+        Command::SetSource { slot, source } => match state.exprs.set(slot, source) {
+            Ok(()) => {
+                state.expr_error = None;
+                state.epoch += 1;
+                Redraw::Geometry
+            }
+            Err(error) => {
+                state.expr_error = Some((slot, error));
+                Redraw::Frame
+            }
+        },
     }
 }
 
@@ -291,7 +302,30 @@ mod tests {
             source: "x*y".to_owned(),
         };
         assert_eq!(update(&mut state, command), Redraw::Geometry);
-        assert_eq!(state.sources.get(Slot::U), "x*y");
+        assert_eq!(state.exprs.source(Slot::U), "x*y");
+        assert_eq!(state.exprs.get(Slot::U).eval(&[2.0, 3.0]), 6.0);
         assert_eq!(state.epoch, 1);
+    }
+
+    #[test]
+    fn rejected_source_keeps_the_old_one_and_reports_why() {
+        let mut state = AppState::default();
+        let bad = Command::SetSource {
+            slot: Slot::Cx,
+            source: "cos(t".to_owned(),
+        };
+        // Redraw to show the error; the geometry is unchanged.
+        assert_eq!(update(&mut state, bad), Redraw::Frame);
+        assert_eq!(state.epoch, 0);
+        assert_eq!(state.exprs.source(Slot::Cx), Slot::Cx.default_source());
+        let (slot, error) = state.expr_error.clone().unwrap();
+        assert_eq!((slot, error.position), (Slot::Cx, 5));
+
+        let good = Command::SetSource {
+            slot: Slot::Cx,
+            source: "cos(t)".to_owned(),
+        };
+        assert_eq!(update(&mut state, good), Redraw::Geometry);
+        assert_eq!(state.expr_error, None);
     }
 }
