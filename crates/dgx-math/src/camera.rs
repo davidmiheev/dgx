@@ -202,15 +202,6 @@ mod tests {
         assert!(a.abs_diff_eq(b, eps), "\n{a}\n!=\n{b}");
     }
 
-    fn assert_orthonormal(m: DMat3, eps: f64) {
-        assert_mat_eq(m.transpose() * m, DMat3::IDENTITY, eps);
-        assert!(
-            (m.determinant() - 1.0).abs() < eps,
-            "det = {}",
-            m.determinant()
-        );
-    }
-
     #[test]
     fn c_rotation_sign_convention() {
         // The C matrices rotate by -angle about X and Z but by +angle about Y in
@@ -237,23 +228,6 @@ mod tests {
         let before = camera.to_camera(p);
         camera.rotate_screen(Axis::Z, 0.7);
         assert!((camera.to_camera(p).z - before.z).abs() < EPS);
-    }
-
-    #[test]
-    fn rotations_stay_orthonormal_after_many_drags() {
-        let mut camera = Camera::initial();
-        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
-        let mut next = || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            (seed % 2001) as f64 - 1000.0
-        };
-        for _ in 0..10_000 {
-            camera.drag(next(), next());
-            camera.rotate_world(Axis::Y, next() * 1e-3);
-        }
-        assert_orthonormal(camera.rotation(), 1e-12);
     }
 
     #[test]

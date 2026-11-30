@@ -50,7 +50,13 @@ in this separate repository instead, so the plan's layout changes like this:
 - [x] **0.7 (dgx)** `scripts/sync-goldens.sh <DGraphX checkout>`: build, dump,
   import, write `SOURCE`. `dgx-golden` reads the numeric files; its tests check
   the committed set is complete and pinned to a clean commit.
-- [ ] **0.8 (DGraphX) Tessellation dumps.** Vertices per plot type (`gv`/`gm`,
+- [x] **0.8 (both) Rasterizer dumps.** `raster <scene>` script lines dump the
+  C rasterizer's commands, light and palette, and the colour and depth buffers
+  they produced (`tests/golden/fb/`, not committed). Eight scenes cover
+  Phong, flat and height shading, axes, the tube, the parametric surface, the
+  polytope and a solver grid. `scripts/replay_fb.py` replays all eight bit for
+  bit; `dgx-golden::fb` reads them.
+- [ ] **0.9 (DGraphX) Tessellation dumps.** Vertices per plot type (`gv`/`gm`,
   `pgv`, `rings`, polytope faces) and the camera placement each variant
   computes, for steps 3.6 and 4.1-4.4.
 
@@ -91,12 +97,20 @@ in this separate repository instead, so the plan's layout changes like this:
   - Limits: 1024 bytes of source and 64 levels of nesting, against hostile input.
   - Fuzzing: `fuzz/` (cargo-fuzz). It found a panic on `ncr` with a NaN argument,
     now fixed; then 11 million inputs ran clean.
-- [ ] **1.6 Property tests** (`proptest`): rotations stay orthonormal under random
-  drags; replace the hand-rolled loop in the camera tests.
+- [x] **1.6 Property tests** (`proptest`, `dgx-math/tests/properties.rs`):
+  after random input histories the rotation stays orthonormal, is undone by
+  its inverse and preserves distances, and screen-plane points project
+  unscaled; Hermite and spline reproduce any cubic on random nodes (this
+  property fails at once on C's old spline). Replaces the hand-rolled loop.
 
-*Exit:* the interpolation and solver goldens pass.
+*Exit:* the interpolation and solver goldens pass. **Phase 1 done.**
 
 ## Phase 2: renderer (`dgx-render`)
+
+The rasterizer dumps (0.8) let every step here be checked against C on its
+own: replay a dump through the Rust code and compare colour and depth with
+C's, bit for bit. `scripts/replay_fb.py` and `tests/golden/README.md` spell
+out the exact arithmetic.
 
 - [ ] **2.1 Draw list.** Triangles (flat colour, or per-vertex attributes plus a
   shader), segments, each with a conservative row range. Plain data, no
@@ -107,18 +121,19 @@ in this separate repository instead, so the plan's layout changes like this:
   output vertex has `w < near_w`.
 - [ ] **2.3 Triangle raster.** Bounding box and edge functions, depth `1/w`
   (larger is nearer), perspective-correct attributes. Property test: an affine
-  3D attribute is reproduced exactly.
+  3D attribute is reproduced exactly. Golden: `3d-1-flat` replays bit for bit.
 - [ ] **2.4 Segment raster** as `fbSegRast`: pixel row `(y + 0.5)` truncated,
-  strict `q >` depth test.
+  strict `q >` depth test. Golden: `3d-1-axes` segments.
 - [ ] **2.5 Shading.** The 64x32 table (`pallette`, `SetShadingColor`), rebuilt
-  only when its inputs change; Phong, flat and colour-by-height.
+  only when its inputs change; Phong, flat and colour-by-height. Golden: the
+  dumped palettes, then `3d-1`, `3d-1-height`, `3d-2`, `3d-3` replay bit for bit.
 - [ ] **2.6 Banded flush.** Bin commands into 32-row bands keeping submission
   order, draw bands with `rayon` behind a default-on `parallel` feature, serial
   otherwise. Test: parallel output equals serial output exactly.
 - [ ] **2.7 Image comparison helper** and PNG export behind an `export` feature.
 - [ ] **2.8 Benchmarks** (`criterion`) on fixed test meshes.
 
-*Exit:* image goldens for the fixed test meshes pass.
+*Exit:* every rasterizer dump replays through `dgx-render` bit for bit.
 
 ## Phase 3: first vertical slice (`dgx-app`, `dgx-plot`)
 
