@@ -13,6 +13,7 @@ glam.workspace = true
 
 [dev-dependencies]
 dgx-golden.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

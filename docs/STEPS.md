@@ -91,10 +91,13 @@ in this separate repository instead, so the plan's layout changes like this:
   - Limits: 1024 bytes of source and 64 levels of nesting, against hostile input.
   - Fuzzing: `fuzz/` (cargo-fuzz). It found a panic on `ncr` with a NaN argument,
     now fixed; then 11 million inputs ran clean.
-- [ ] **1.6 Property tests** (`proptest`): rotations stay orthonormal under random
-  drags; replace the hand-rolled loop in the camera tests.
+- [x] **1.6 Property tests** (`proptest`, `dgx-math/tests/properties.rs`):
+  after random input histories the rotation stays orthonormal, is undone by
+  its inverse and preserves distances, and screen-plane points project
+  unscaled; Hermite and spline reproduce any cubic on random nodes (this
+  property fails at once on C's old spline). Replaces the hand-rolled loop.
 
-*Exit:* the interpolation and solver goldens pass.
+*Exit:* the interpolation and solver goldens pass. **Phase 1 done.**
 
 ## Phase 2: renderer (`dgx-render`)
 
