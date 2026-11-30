@@ -77,15 +77,20 @@ in this separate repository instead, so the plan's layout changes like this:
   from the equation (the C label for equation 1 said `exp(x)`; fixed in C too);
   no `res.txt`, no printing. Seidel-Gauss keeps two C quirks that only affect
   its speed, documented in the module.
-- [ ] **1.4 Expression engine benchmark.** Done; awaiting approval of
-  [`docs/decisions/0001-expression-engine.md`](decisions/0001-expression-engine.md):
-  a hand-written parser with tinyexpr's grammar, compiled to closures. It is
-  the only candidate that matches tinyexpr on all 57 corpus cases, and it is
-  about 2x faster than C tinyexpr and `exmex` per evaluation. `evalexpr` is
-  AGPL-3.0 from version 12. Evidence: [`benches/expr-engines`](../benches/expr-engines).
-- [ ] **1.5 Expression compile API.** Source to `Fn + Send + Sync` per `Slot`,
-  `ParseError` with a position, NaN where undefined, previous expression kept on
-  error. A `cargo-fuzz` target for the parser.
+- [x] **1.4 Expression engine.** Decision
+  [0001](decisions/0001-expression-engine.md), accepted: a hand-written parser
+  with tinyexpr's grammar, compiled to closures. It is the only candidate
+  matching tinyexpr on all 57 corpus cases, and about 2x faster than C tinyexpr
+  and `exmex`. Evidence: [`benches/expr-engines`](../benches/expr-engines).
+- [x] **1.5 Expression compile API** (`dgx-expr`). `Expr::compile` /
+  `Slot::compile` give a `Send + Sync` expression; `ParseError` has a byte
+  position. `Exprs` keeps a slot's previous expression when a new one fails,
+  and `AppState` records why (`expr_error`).
+  - Tests: the 57-case tinyexpr corpus, the C samples of every default expression,
+    and random input.
+  - Limits: 1024 bytes of source and 64 levels of nesting, against hostile input.
+  - Fuzzing: `fuzz/` (cargo-fuzz). It found a panic on `ncr` with a NaN argument,
+    now fixed; then 11 million inputs ran clean.
 - [ ] **1.6 Property tests** (`proptest`): rotations stay orthonormal under random
   drags; replace the hand-rolled loop in the camera tests.
 
