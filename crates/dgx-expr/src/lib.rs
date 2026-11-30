@@ -2,14 +2,19 @@
 //!
 //! Replaces tinyexpr and the wrappers in `DGraphX.c`, which evaluate through
 //! shared globals (`cur_x`, `cur_y`, `cur_t`, `cur_s`) and so cannot run on
-//! several threads. Here a compiled expression will be an immutable
-//! `Fn + Send + Sync`, so tessellation can run in parallel.
+//! several threads. Here a compiled [`Expr`] is immutable and `Send + Sync`,
+//! so tessellation can run in parallel.
 //!
-//! The evaluation engine is an open decision, settled by the benchmark in step
-//! 1.4 of `docs/STEPS.md`. Until then this crate holds the engine-independent
-//! parts: the named [`Slot`]s, their default sources and the error type.
+//! The grammar is tinyexpr's (see [`Expr`] and decision 0001 in
+//! `docs/decisions/`), so expressions typed into the C version keep their
+//! meaning. [`Exprs`] holds the ten named [`Slot`]s and, like the C version,
+//! keeps a slot's previous expression when a new one does not compile.
 
 use std::fmt;
+
+mod parse;
+
+pub use parse::{Expr, MAX_NESTING, MAX_SOURCE_LEN};
 
 /// A named expression the user can edit (press `i` in the C version).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,6 +103,11 @@ impl Slot {
         }
     }
 
+    /// Compile `source` with this slot's variables.
+    pub fn compile(self, source: &str) -> Result<Expr, ParseError> {
+        Expr::compile(source, self.vars())
+    }
+
     fn index(self) -> usize {
         self as usize
     }
@@ -125,6 +135,70 @@ impl Sources {
     /// error the C version keeps the previous expression, and so must the port.
     pub fn set(&mut self, slot: Slot, source: String) -> String {
         std::mem::replace(&mut self.0[slot.index()], source)
+    }
+}
+
+/// The source and compiled form of every slot.
+///
+/// [`Exprs::set`] only replaces a slot whose new source compiles, so every
+/// slot always holds a working expression.
+#[derive(Clone)]
+pub struct Exprs {
+    sources: Sources,
+    compiled: [Expr; 10],
+}
+
+impl Default for Exprs {
+    fn default() -> Self {
+        let compiled = Slot::ALL.map(|slot| {
+            slot.compile(slot.default_source())
+                .expect("default expressions compile")
+        });
+        Self {
+            sources: Sources::default(),
+            compiled,
+        }
+    }
+}
+
+impl Exprs {
+    /// The compiled expression of `slot`.
+    pub fn get(&self, slot: Slot) -> &Expr {
+        &self.compiled[slot.index()]
+    }
+
+    /// The source text of `slot`.
+    pub fn source(&self, slot: Slot) -> &str {
+        self.sources.get(slot)
+    }
+
+    /// All source texts.
+    pub fn sources(&self) -> &Sources {
+        &self.sources
+    }
+
+    /// Compile `source` into `slot`. On error the slot keeps its previous
+    /// expression and the error says where the new one went wrong.
+    pub fn set(&mut self, slot: Slot, source: String) -> Result<(), ParseError> {
+        let expr = slot.compile(&source)?;
+        self.compiled[slot.index()] = expr;
+        self.sources.set(slot, source);
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Exprs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Exprs")
+            .field("sources", &self.sources)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Equal when the sources are equal: the compiled forms follow from them.
+impl PartialEq for Exprs {
+    fn eq(&self, other: &Self) -> bool {
+        self.sources == other.sources
     }
 }
 
@@ -163,6 +237,29 @@ mod tests {
         for (i, slot) in Slot::ALL.into_iter().enumerate() {
             assert_eq!(slot.index(), i);
         }
+    }
+
+    #[test]
+    fn defaults_compile_with_their_slot_variables() {
+        let exprs = Exprs::default();
+        for slot in Slot::ALL {
+            assert_eq!(exprs.get(slot).arity(), slot.vars().len());
+            assert_eq!(exprs.source(slot), slot.default_source());
+        }
+        assert_eq!(exprs.get(Slot::W).eval(&[0.5, 2.0]), 1f64.sin());
+    }
+
+    #[test]
+    fn a_failed_set_keeps_the_previous_expression() {
+        let mut exprs = Exprs::default();
+        exprs.set(Slot::F, "x^2".to_owned()).unwrap();
+        assert_eq!(exprs.get(Slot::F).eval(&[3.0]), 9.0);
+
+        // `y` is not a variable of f(x).
+        let err = exprs.set(Slot::F, "x*y".to_owned()).unwrap_err();
+        assert_eq!(err.position, 2);
+        assert_eq!(exprs.source(Slot::F), "x^2");
+        assert_eq!(exprs.get(Slot::F).eval(&[3.0]), 9.0);
     }
 
     #[test]

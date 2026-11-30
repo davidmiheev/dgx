@@ -1,0 +1,23 @@
+[package]
+name = "dgx-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone: needs nightly Rust and cargo-fuzz, so it stays out of the
+# workspace (see the root Cargo.toml).
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+dgx-expr = { path = "../crates/dgx-expr" }
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false

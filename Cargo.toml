@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Standalone benchmark for decision 0001; its dependencies stay out of the workspace.
-exclude = ["benches/expr-engines"]
+# Standalone crates: the benchmark for decision 0001 and the cargo-fuzz
+# targets (nightly). Their dependencies stay out of the workspace.
+exclude = ["benches/expr-engines", "fuzz"]
 
 [workspace.package]
 version = "0.1.0"

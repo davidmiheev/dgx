@@ -14,9 +14,12 @@ machines.
 
 ## Status
 
-Phase 1. There is no window yet. `dgx-math` is ported and matches the C
-version: camera, interpolation, the boundary value problem and the grid
-solvers. The other crates hold their types and the C functions still to port.
+Phase 1. There is no window yet.
+- `dgx-math` is ported and matches the C version: camera, interpolation, the
+  boundary value problem and the grid solvers.
+- `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
+  closures.
+- The other crates hold their types and the C functions still to port.
 
 ## Layout
 

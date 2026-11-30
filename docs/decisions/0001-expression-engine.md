@@ -1,6 +1,6 @@
 # 0001. Expression engine
 
-- **Status:** proposed
+- **Status:** accepted (2026-11-30, dgx#4); implemented in `dgx-expr` (step 1.5)
 - **Date:** 2026-11-29
 - **Step:** 1.4 in [`docs/STEPS.md`](../STEPS.md)
 

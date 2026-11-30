@@ -5,6 +5,7 @@
 //! Prints Markdown tables; docs/decisions/0001-expression-engine.md records
 //! the numbers and the decision.
 
+#[path = "../../../crates/dgx-expr/tests/data/tinyexpr_corpus.rs"]
 mod corpus;
 mod handrolled;
 
