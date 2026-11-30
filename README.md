@@ -14,11 +14,14 @@ machines.
 
 ## Status
 
-Phase 1. There is no window yet.
+Phase 2. There is no window yet.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
   closures.
+- `dgx-render` rasterizes and shades a frame's draw list exactly as the C
+  version does: replaying C's rasterizer commands reproduces its colour and
+  depth buffers bit for bit.
 - The other crates hold their types and the C functions still to port.
 
 ## Layout

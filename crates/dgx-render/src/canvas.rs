@@ -27,6 +27,8 @@ pub struct Canvas {
 pub struct Band<'a> {
     /// Index of the band's first row in the canvas.
     pub y0: usize,
+    /// Width of the canvas, and of every row.
+    pub width: usize,
     /// Colour of the band's rows.
     pub color: &'a mut [Rgb],
     /// Depth of the band's rows.
@@ -79,12 +81,14 @@ impl Canvas {
     pub fn bands(&mut self, rows: usize) -> impl Iterator<Item = Band<'_>> {
         assert!(rows > 0, "a band needs at least one row");
         let chunk = (self.width * rows).max(1);
+        let width = self.width;
         self.color
             .chunks_mut(chunk)
             .zip(self.depth.chunks_mut(chunk))
             .enumerate()
             .map(move |(i, (color, depth))| Band {
                 y0: i * rows,
+                width,
                 color,
                 depth,
             })
