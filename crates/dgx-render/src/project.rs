@@ -42,6 +42,25 @@ pub struct Viewport {
 }
 
 impl Viewport {
+    /// The 3D viewport: `units_per_px` scene units per pixel both ways,
+    /// centred on the origin (`SetSize` in C after `xc = yc = INIT_SCALE`).
+    pub fn centred(width: usize, height: usize, units_per_px: f64) -> Self {
+        let (half_w, half_h) = (
+            width as f64 * units_per_px / 2.0,
+            height as f64 * units_per_px / 2.0,
+        );
+        Self {
+            width,
+            height,
+            xc: units_per_px,
+            yc: units_per_px,
+            xmin: 0.0 - half_w,
+            xmax: 0.0 + half_w,
+            ymin: 0.0 - half_h,
+            ymax: 0.0 + half_h,
+        }
+    }
+
     fn map_x(&self, x: f64) -> f64 {
         x / self.xc + self.width as f64 * ((-self.xmin) / (self.xmax - self.xmin))
     }
@@ -69,13 +88,8 @@ pub struct Projection {
 impl Projection {
     /// The projection of `camera` onto `viewport`.
     pub fn new(camera: &Camera, viewport: Viewport) -> Self {
-        let m = camera.rotation().transpose();
         Self {
-            rotation: [
-                m.x_axis.to_array(),
-                m.y_axis.to_array(),
-                m.z_axis.to_array(),
-            ],
+            rotation: camera.rotation_rows(),
             camera_pos: camera.camera_pos(),
             screen_pos: camera.screen_pos(),
             centre: camera.centre().to_array(),

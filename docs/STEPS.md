@@ -52,10 +52,11 @@ in this separate repository instead, so the plan's layout changes like this:
   the committed set is complete and pinned to a clean commit.
 - [x] **0.8 (both) Rasterizer dumps.** `raster <scene>` script lines dump the
   C rasterizer's commands, light and palette, and the colour and depth buffers
-  they produced (`tests/golden/fb/`, not committed). Eight scenes cover
-  Phong, flat and height shading, axes, the tube, the parametric surface, the
-  polytope and a solver grid. `scripts/replay_fb.py` replays all eight bit for
-  bit; `dgx-golden::fb` reads them.
+  they produced (`tests/golden/fb/`, not committed). Nine scenes cover
+  Phong, flat and height shading (flat triangles coloured by height since
+  3.6), axes, the tube, the parametric surface, the polytope and a solver
+  grid. `scripts/replay_fb.py` replays all nine bit for bit; `dgx-golden::fb`
+  reads them.
 - [x] **0.9 (both) Geometry dumps.** `raster` scenes also write
   `fb/<scene>.geom`: every world-space triangle that entered `rasterTriA`
   (corners, normals and attributes, shader, flat colour) and every 3D segment,
@@ -136,13 +137,13 @@ out the exact arithmetic.
 - [x] **2.4 Segment raster**, as `fbSegRast`.
 - [x] **2.5a Shaders** (`dgx-render::shade`): Phong and colour-by-height in C's
   single-precision arithmetic.
-- **Golden for 2.3-2.5a:** all eight rasterizer dumps (Phong, flat, height,
+- **Golden for 2.3-2.5a:** all the rasterizer dumps (Phong, flat, height,
   axes, tube, parametric surface, polytope, solver; up to 102k commands each)
   replay bit for bit in colour and depth (`dgx-render/tests/replay.rs`). The
   test catches off-by-a-fraction pixel centres or segment rounding.
 - [x] **2.5b Palette** (`dgx-render::palette`): the 64x32 table with C's integer
   ramp and truncations, the X11 named colours DGraphX uses, and a cache that
-  rebuilds only when the inputs change. Golden: the palettes of all eight
+  rebuilds only when the inputs change. Golden: the palettes of all the
   dumps, built from each scene's C inputs, match entry for entry.
 - [x] **2.6 Banded flush.** `render` bins commands into 32-row bands keeping
   submission order and draws the bands with `rayon` (`parallel` feature, on by
@@ -170,9 +171,9 @@ out the exact arithmetic.
 
 ## Phase 3: first vertical slice (`dgx-app`, `dgx-plot`)
 
-- [ ] **3.1 Windowing decision.** Awaiting approval of
-  [`docs/decisions/0002-window-library.md`](decisions/0002-window-library.md):
-  winit + softbuffer. Both candidates were prototyped and driven under Xvfb
+- [x] **3.1 Windowing decision.** winit + softbuffer, accepted in
+  [`docs/decisions/0002-window-library.md`](decisions/0002-window-library.md).
+  Both candidates were prototyped and driven under Xvfb
   (`prototypes/window`). minifb is lighter (32 crates vs 69-79, 17 s vs
   49 s build, 1.2 vs 2.8 MB), but it loses key taps shorter than a frame, has
   no HiDPI support, polls while idle, and presents 7x slower.
@@ -185,9 +186,20 @@ out the exact arithmetic.
 - [ ] **3.5 Event loop.** Coalesce motion, cap redraws at about 30 fps and carry
   skipped redraws over, coarse frames during input and a full frame after 40 ms
   of quiet, never left coarse.
-- [ ] **3.6 Variant 1.** Tessellate `z = u(x, y)` on [-5, 5]², cached per
-  epoch, stride 2 when coarse, on `rayon`. Decide whether `v` and `w` are drawn
-  too.
+- [x] **3.6 Variant 1.** `dgx-plot::Surface` samples `z = u(x, y)` on
+  [-5, 5]² once per epoch and emits triangles (stride 2 when coarse), axes,
+  floor grid, floor contours and iso-curves for each frame, on `rayon`; the
+  app's `Renderer` caches it and draws it. Only `u` is drawn, as in C (`v` and
+  `w` stay editable but unused until Phase 5). Goldens: the world-space
+  geometry of all five variant-1 raster scenes matches C's `.geom` bit for bit,
+  and rendering it matches C's colour and depth buffers
+  (`dgx-plot/tests/golden_surface.rs`); all 11 variant-1 frames rendered from
+  the dumped camera match C's window images pixel for pixel, except the axis
+  labels (`dgx-app/tests/golden_images.rs`). DGraphX gained a
+  `3d-1-height-flat` raster scene for the one path no dump covered. A frame at
+  800x700 on 4 cores: tessellate and project 7 ms (3 ms coarse), render 15 ms
+  (12 ms coarse); sampling, once per edit, 2 ms
+  (`cargo run --release -p dgx-app --example frame_time`).
 - [ ] **3.7 Text.** Embedded bitmap font (check its licence), title and help
   screen.
 - [ ] **3.8 In-window expression editor.** A one-line field drawn on the canvas;
@@ -207,7 +219,9 @@ out the exact arithmetic.
 - [ ] **4.4 Variants 5-7:** solver grids with grid size, error, iteration count
   and time labels; `+`/`-` grid size (10..100); `Tab`.
 - [ ] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and
-  surface iso-curves.
+  surface iso-curves. Ported with variant 1 (`dgx-plot::overlay`); the other
+  variants draw the axes and floor grid as they are ported. Text labels wait
+  for 3.7.
 - [ ] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
   `(cx, cy)(t)`, Hermite and spline with node controls, BVP solution with its
   label; pan and zoom with keys and mouse.

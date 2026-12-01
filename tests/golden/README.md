@@ -145,7 +145,8 @@ checked on their own:
 Each C draw function rasterizes all its triangles, then all its segments, so
 projecting the triangles and then the segments with `dgx-render`'s
 `Projection` reproduces `<scene>.cmds` exactly (`tests/projection.rs`). The
-triangles are also each plot's tessellation, with normals.
+triangles are also each plot's tessellation, with normals: `dgx-plot`
+reproduces variant 1's exactly (`crates/dgx-plot/tests/golden_surface.rs`).
 
 Commands are in submission order. The depth test is strict (`q > depth`), so
 order decides ties. `crates/dgx-golden/src/fb.rs` reads the dumps, and

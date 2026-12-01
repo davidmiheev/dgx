@@ -1,20 +1,31 @@
-//! Tessellation for each DGraphX plot type, with caches keyed by a geometry
-//! epoch. Pure: no window and no renderer state, so it runs headless in tests.
+//! Tessellation for each DGraphX plot type. Pure: no window and no renderer
+//! state, so it runs headless in tests.
 //!
-//! To be ported (Phases 3 and 4 in `docs/STEPS.md`), with the C functions:
+//! A plot samples its functions once per geometry epoch (the cache C keeps
+//! in statics), then emits world-space [`Triangle`]s and [`Segment`]s for the
+//! current camera into a [`Sink`]: [`Geometry`] keeps them, [`Projector`]
+//! turns them into draw-list commands. The output matches the C version's
+//! dumped geometry exactly (`tests/golden_surface.rs`).
+//!
+//! Ported so far: [`Surface`], 3D variant 1, with the [`overlay`]s it draws.
+//! To come (Phase 4 in `docs/STEPS.md`), with the C functions:
 //!
 //! | Plot | C | Notes |
 //! |---|---|---|
-//! | surface `z = u(x, y)` on [-5, 5]² | `DrawGraph3DX` (`gv`/`gm`) | variant 1; floor contours and iso-curves |
 //! | tube along `(cx, cy, cz)(t)` | `ParametricCurve3D` (`rings`), `tubeRingAt` | variant 2; parallel transport, NaN gaps |
 //! | parametric surface on [-π, π]² | `ParametricGraph3D` (`pgv`) | variant 3 |
 //! | polyhedron from `data.txt` | `DrawPolytope` | variant 4 |
 //! | solver grids | `DrawLinear3D` | variants 5-7 |
 //! | 2D graphs | `DrawGraph2D`, `DrawParametric2D` | 2D mode |
-//!
-//! Tessellation output should be indexed meshes cached per epoch, not
-//! triangles pushed straight into the rasterizer: camera moves then only
-//! re-project, and a GPU backend could upload the same meshes (`docs/GPU.md`).
+
+pub mod eye;
+pub mod overlay;
+pub mod scene;
+pub mod surface;
+
+pub use eye::Eye;
+pub use scene::{Geometry, Projector, Segment, Sink, Triangle};
+pub use surface::{Style, Surface};
 
 /// How finely to tessellate a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

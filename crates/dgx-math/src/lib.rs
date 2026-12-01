@@ -7,6 +7,7 @@
 //! `DGraphX.c` that drive it. Geometry and numerics use `f64`, as in C.
 
 pub mod bvp;
+pub mod c;
 pub mod camera;
 pub mod interp;
 pub mod solvers;
