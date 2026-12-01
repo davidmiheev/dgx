@@ -13,14 +13,23 @@ default = ["parallel"]
 # Draw row bands on all cores. Off: one after another (for example on wasm
 # without threads); the output is the same.
 parallel = ["dep:rayon"]
+# Canvas::write_png.
+export = ["dep:png"]
 
 [dependencies]
 dgx-math.workspace = true
+png = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
+criterion.workspace = true
 dgx-golden.workspace = true
+png.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "render"
+harness = false
 
 [lints]
 workspace = true

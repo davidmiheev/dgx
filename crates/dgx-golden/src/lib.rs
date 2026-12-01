@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 pub mod fb;
+pub mod image;
 
 /// One named value: a row-major matrix of numbers.
 #[derive(Clone, Debug, PartialEq)]

@@ -149,10 +149,22 @@ out the exact arithmetic.
   default; CI also tests without it). A property test checks banded output
   equals `render_serial` exactly on random lists, with commands across band
   edges, off canvas, beyond `int` and NaN; the dumps replay bit for bit both
-  ways. On 4 cores: 1.8-3.5x faster than serial; a full variant-1 Phong frame
-  rasterizes in ~23 ms (`cargo run --release -p dgx-render --example replay`).
-- [ ] **2.7 Image comparison helper** and PNG export behind an `export` feature.
-- [ ] **2.8 Benchmarks** (`criterion`) on fixed test meshes.
+  ways. On 4 cores: 1.8-3.5x faster than serial (benchmarks in 2.8).
+- [x] **2.7 Image comparison and PNG export.** `dgx-golden::image` compares
+  whole frames with tolerance (levels, fraction of pixels, masks; a mask for
+  the solver's time label); checked on C's own output: each window image
+  equals its framebuffer except where text is drawn (axis labels, solver
+  labels), and different scenes fail. `Canvas::write_png` behind the
+  `export` feature of `dgx-render`, on by default in the app:
+  `dgraphx --dump frame.png`.
+- [x] **2.8 Benchmarks** (`cargo bench -p dgx-render --bench render`,
+  criterion): a synthetic 80,000-triangle lit surface, and every C frame in
+  `tests/golden/fb` when present, each timing projection, banded `render` and
+  `render_serial`. On 4 cores, release: variant 1 projects in ~6 ms and
+  renders in ~21 ms (~37 fps for both); variant 3 in ~2 + 24 ms. For
+  reference, C redraws variant 1 at ~45 ms and variant 3 at ~28 ms per
+  full-quality frame while rotating, but that includes contour recomputation,
+  text and the copy to the X server, which the port does not do yet.
 
 *Exit:* every rasterizer dump replays through `dgx-render` bit for bit.
 

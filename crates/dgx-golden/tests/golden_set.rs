@@ -77,3 +77,58 @@ fn raster_dumps_parse_when_present() {
         assert!(!geometry.triangles.is_empty(), "{scene}: no triangles");
     }
 }
+
+/// C's window image is its framebuffer with text drawn on top: identical
+/// where no text is drawn, within the image tolerance where it is (the text
+/// is small); different scenes do not pass.
+#[test]
+fn window_images_match_their_framebuffers_within_tolerance() {
+    use dgx_golden::image::{self, Image, SOLVER_TIME_LABEL, Tolerance};
+    if !dgx_golden::fb::available() {
+        eprintln!("tests/golden/fb not present; run scripts/sync-goldens.sh to check it");
+        return;
+    }
+    let framebuffer = |scene: &str| {
+        let (frame, buffers) = dgx_golden::fb::load(scene).unwrap();
+        Image {
+            width: frame.width,
+            height: frame.height,
+            pixels: buffers.colour,
+        }
+    };
+    let script = fs::read_to_string(dgx_golden::dir().join("scenes.txt")).unwrap();
+    for scene in script
+        .lines()
+        .filter_map(|l| l.strip_prefix("raster "))
+        .map(str::trim)
+    {
+        let window = image::load(scene).expect("image present");
+        let c = image::compare(
+            &window,
+            &framebuffer(scene),
+            &[SOLVER_TIME_LABEL],
+            Tolerance::default(),
+        );
+        // Only these scenes draw text over the 3D frame: axis labels, and
+        // the solver's grid size, error and iteration count.
+        let has_text = matches!(scene, "3d-1-axes" | "3d-6");
+        assert_eq!(c.differing > 0, has_text, "{scene}: {:?}", c.bbox);
+        assert!(
+            c.passes(),
+            "{scene}: {} of {} pixels differ",
+            c.differing,
+            c.compared
+        );
+    }
+    let c = image::compare(
+        &image::load("3d-1").unwrap(),
+        &framebuffer("3d-2"),
+        &[],
+        Tolerance::default(),
+    );
+    assert!(
+        !c.passes(),
+        "different scenes must not pass ({:.1}% differ)",
+        100.0 * c.fraction()
+    );
+}

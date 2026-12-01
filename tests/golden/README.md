@@ -171,6 +171,7 @@ bit: it is the executable reference for the arithmetic below.
 - Numbers: relative tolerance of about 1e-9, unless a test says why it needs
   more. NaN equals NaN.
 - Images: at most 1% of pixels may differ by more than 8 levels, with text
-  masked. Text depends on the X server's fonts.
+  masked. Text depends on the X server's fonts. `dgx_golden::image` implements
+  this (`compare`, `Tolerance`, `Rect` masks).
 - Known non-determinism: the `time:` label of 3D variants 6 and 7 (rows 71-79,
   near x = 90) changes from run to run. Mask it.
