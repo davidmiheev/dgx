@@ -84,6 +84,7 @@ name = "dgx-render"
 version = "0.1.0"
 dependencies = [
  "dgx-golden",
+ "dgx-math",
  "proptest",
  "rayon",
 ]

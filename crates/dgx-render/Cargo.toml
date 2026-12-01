@@ -15,6 +15,7 @@ default = ["parallel"]
 parallel = ["dep:rayon"]
 
 [dependencies]
+dgx-math.workspace = true
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]

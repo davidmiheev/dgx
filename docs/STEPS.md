@@ -56,9 +56,12 @@ in this separate repository instead, so the plan's layout changes like this:
   Phong, flat and height shading, axes, the tube, the parametric surface, the
   polytope and a solver grid. `scripts/replay_fb.py` replays all eight bit for
   bit; `dgx-golden::fb` reads them.
-- [ ] **0.9 (DGraphX) Tessellation dumps.** Vertices per plot type (`gv`/`gm`,
-  `pgv`, `rings`, polytope faces) and the camera placement each variant
-  computes, for steps 3.6 and 4.1-4.4.
+- [x] **0.9 (both) Geometry dumps.** `raster` scenes also write
+  `fb/<scene>.geom`: every world-space triangle that entered `rasterTriA`
+  (corners, normals and attributes, shader, flat colour) and every 3D segment,
+  with the exact camera and viewport. These are each plot's tessellation and
+  camera placement, the goldens for steps 3.6 and 4.1-4.4; recording does not
+  change any other dump file.
 
 *Exit:* goldens can be produced from a pinned DGraphX commit and imported here.
 
@@ -116,9 +119,14 @@ out the exact arithmetic.
   (per-vertex attributes and a `Shader` enum), segments; `Command::rows` gives
   the conservative row range for binning. Plain data, so a GPU backend could
   consume the same list ([`GPU.md`](GPU.md), step G1).
-- [ ] **2.2 Near-plane clipping** in camera space (`rasterTriA`): clip against
-  `Camera::near_w()`, interpolate attributes, fan-triangulate. Property test: no
-  output vertex has `w < near_w`.
+- [x] **2.2 Near-plane clipping and projection** (`dgx-render::project`):
+  `rasterTriA`'s clip against `w = near_w`, attribute interpolation, fan
+  triangulation, perspective projection and pixel mapping, and the segment path
+  (no clipping; dropped when an end is behind; depth rounded to `f32`). Golden:
+  projecting each scene's `.geom` reproduces its `.cmds` bit for bit
+  (`tests/projection.rs`); the tube scene has 190 clipped triangles and 1235
+  behind the near plane. Unit tests cover the clip, attributes through it,
+  dropped segments and the conversion from `Camera`.
 - [x] **2.3 Triangle raster** (`dgx-render::raster`). Bounding box and edge
   functions, depth `1/w` (larger is nearer), perspective-correct attributes,
   strict depth test. C's x86 `(int)` conversion (`INT_MIN` for NaN or out of

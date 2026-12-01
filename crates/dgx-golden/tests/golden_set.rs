@@ -68,5 +68,12 @@ fn raster_dumps_parse_when_present() {
         let (frame, buffers) = dgx_golden::fb::load(scene).expect("dump present");
         assert!(!frame.commands.is_empty(), "{scene}: no commands");
         assert_eq!(buffers.colour.len(), frame.width * frame.height, "{scene}");
+        let geometry = dgx_golden::fb::load_geometry(scene).expect("geometry present");
+        assert_eq!(
+            (geometry.width, geometry.height),
+            (frame.width, frame.height),
+            "{scene}"
+        );
+        assert!(!geometry.triangles.is_empty(), "{scene}: no triangles");
     }
 }
