@@ -22,6 +22,7 @@ dgx-render = { path = "crates/dgx-render" }
 glam = "0.34"
 # Test only. The resolver picks a release that builds on rust-version (1.85).
 proptest = { version = "1", default-features = false, features = ["std"] }
+rayon = "1"
 
 [workspace.lints.rust]
 missing_docs = "warn"

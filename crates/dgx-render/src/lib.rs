@@ -7,17 +7,18 @@
 //! - attributes are interpolated perspective-correctly (`a/w` over `1/w`).
 //!
 //! Present: the [`Canvas`], the [`DrawList`] of one frame, triangle and
-//! segment rasterization with the Phong and height shaders, and [`render`].
-//! A replay of the C rasterizer's commands reproduces its colour and depth
-//! buffers bit for bit (`tests/replay.rs`). Still to come (Phase 2 in
-//! `docs/STEPS.md`): near-plane clipping, the palette builder and the banded
-//! parallel flush.
+//! segment rasterization with the Phong and height shaders, the shading
+//! [`palette`], and [`render`], which draws row bands in parallel. A replay of
+//! the C rasterizer's commands reproduces its colour and depth buffers bit for
+//! bit, and its palettes exactly (`tests/replay.rs`). Still to come (Phase 2
+//! in `docs/STEPS.md`): near-plane clipping.
 
 pub mod canvas;
 pub mod draw;
+pub mod palette;
 pub mod raster;
 pub mod shade;
 
 pub use canvas::{Band, Canvas, Rgb, rgb};
 pub use draw::{Command, DrawList, MAX_ATTRS, PALETTE_LEN, Shader, Shading, Vertex};
-pub use raster::{draw, render};
+pub use raster::{BAND_ROWS, draw, render, render_serial};
