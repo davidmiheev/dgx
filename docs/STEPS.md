@@ -132,11 +132,17 @@ out the exact arithmetic.
   axes, tube, parametric surface, polytope, solver; up to 102k commands each)
   replay bit for bit in colour and depth (`dgx-render/tests/replay.rs`). The
   test catches off-by-a-fraction pixel centres or segment rounding.
-- [ ] **2.5b Palette.** The 64x32 table (`pallette`, `SetShadingColor`), rebuilt
-  only when its inputs change. Golden: the palettes in the dumps.
-- [ ] **2.6 Banded flush.** Bin commands into 32-row bands keeping submission
-  order, draw bands with `rayon` behind a default-on `parallel` feature, serial
-  otherwise. Test: parallel output equals serial output exactly.
+- [x] **2.5b Palette** (`dgx-render::palette`): the 64x32 table with C's integer
+  ramp and truncations, the X11 named colours DGraphX uses, and a cache that
+  rebuilds only when the inputs change. Golden: the palettes of all eight
+  dumps, built from each scene's C inputs, match entry for entry.
+- [x] **2.6 Banded flush.** `render` bins commands into 32-row bands keeping
+  submission order and draws the bands with `rayon` (`parallel` feature, on by
+  default; CI also tests without it). A property test checks banded output
+  equals `render_serial` exactly on random lists, with commands across band
+  edges, off canvas, beyond `int` and NaN; the dumps replay bit for bit both
+  ways. On 4 cores: 1.8-3.5x faster than serial; a full variant-1 Phong frame
+  rasterizes in ~23 ms (`cargo run --release -p dgx-render --example replay`).
 - [ ] **2.7 Image comparison helper** and PNG export behind an `export` feature.
 - [ ] **2.8 Benchmarks** (`criterion`) on fixed test meshes.
 

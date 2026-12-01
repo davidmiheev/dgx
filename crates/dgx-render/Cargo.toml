@@ -8,10 +8,18 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["parallel"]
+# Draw row bands on all cores. Off: one after another (for example on wasm
+# without threads); the output is the same.
+parallel = ["dep:rayon"]
+
 [dependencies]
+rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
 dgx-golden.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

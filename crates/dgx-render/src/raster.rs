@@ -14,8 +14,11 @@
 //! - the depth test is strict: a pixel is written only if nearer
 //!   (`q > depth`), so the earlier command wins ties.
 //!
-//! Every function draws into one [`Band`] of rows, so bands can be drawn in
-//! parallel (step 2.6).
+//! [`render`] splits the canvas into bands of [`BAND_ROWS`] rows, gives each
+//! band the commands that can touch it in submission order, and draws the
+//! bands in parallel (feature `parallel`, on by default) or one after another.
+//! Since each band sees its commands in the original order, the result equals
+//! [`render_serial`] exactly (step 2.6, as `FB_Flush` in C).
 
 use crate::canvas::{Band, Canvas, Rgb};
 use crate::draw::{Command, DrawList, MAX_ATTRS, Shader, Shading, Vertex};
@@ -33,9 +36,32 @@ pub(crate) fn c_int(v: f64) -> i32 {
     }
 }
 
-/// Draw the whole list into `canvas`, serially: clear to the background,
-/// then each command in order.
+/// Rows per band. Small bands keep threads evenly loaded: in C, one band per
+/// thread left the thread with the middle of a plot doing ~1.5x the average.
+pub const BAND_ROWS: usize = 32;
+
+/// Draw the whole list into `canvas`: clear to the background, then draw the
+/// commands band by band, in parallel with the `parallel` feature.
 pub fn render(list: &DrawList, shading: &Shading, canvas: &mut Canvas) {
+    canvas.clear(list.background);
+    let (offsets, indices) = bin(list, canvas.height());
+    let bands: Vec<Band> = canvas.bands(BAND_ROWS).collect();
+    let draw_band = |(b, mut band): (usize, Band)| {
+        for &i in &indices[offsets[b]..offsets[b + 1]] {
+            draw(&list.commands[i as usize], shading, &mut band);
+        }
+    };
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        bands.into_par_iter().enumerate().for_each(draw_band);
+    }
+    #[cfg(not(feature = "parallel"))]
+    bands.into_iter().enumerate().for_each(draw_band);
+}
+
+/// The reference: clear, then every command over the whole canvas, in order.
+pub fn render_serial(list: &DrawList, shading: &Shading, canvas: &mut Canvas) {
     canvas.clear(list.background);
     let height = canvas.height().max(1);
     for mut band in canvas.bands(height) {
@@ -43,6 +69,33 @@ pub fn render(list: &DrawList, shading: &Shading, canvas: &mut Canvas) {
             draw(command, shading, &mut band);
         }
     }
+}
+
+/// Commands per band, in submission order, as a counting sort: the commands
+/// of band `b` are `indices[offsets[b]..offsets[b + 1]]` (`fbBinCommands`).
+fn bin(list: &DrawList, height: usize) -> (Vec<usize>, Vec<u32>) {
+    let bands = height.div_ceil(BAND_ROWS);
+    let rows: Vec<Option<(usize, usize)>> = list.commands.iter().map(|c| c.rows(height)).collect();
+    let mut offsets = vec![0; bands + 1];
+    for &(lo, hi) in rows.iter().flatten() {
+        for b in lo / BAND_ROWS..=hi / BAND_ROWS {
+            offsets[b + 1] += 1;
+        }
+    }
+    for b in 0..bands {
+        offsets[b + 1] += offsets[b];
+    }
+    let mut next = offsets.clone();
+    let mut indices = vec![0; offsets[bands]];
+    for (i, r) in rows.iter().enumerate() {
+        if let Some((lo, hi)) = *r {
+            for b in lo / BAND_ROWS..=hi / BAND_ROWS {
+                indices[next[b]] = i as u32;
+                next[b] += 1;
+            }
+        }
+    }
+    (offsets, indices)
 }
 
 /// Draw one command into one band.
