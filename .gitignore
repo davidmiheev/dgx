@@ -1,5 +1,8 @@
 /target
 /benches/*/target/
+/prototypes/*/target/
+/prototypes/window/*.log
+/prototypes/window/*.png
 /*.ppm
 /*.png
 /tests/golden/images/

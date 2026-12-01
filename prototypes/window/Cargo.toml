@@ -1,0 +1,35 @@
+[package]
+name = "window-prototypes"
+description = "winit + softbuffer against minifb for the dgraphx window (step 3.1)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+# Standalone: not a member of the dgx workspace, so the candidates'
+# dependencies never reach the real crates.
+[workspace]
+
+[features]
+# winit without Wayland client-side decorations (GNOME then shows no title
+# bar); add one of the decoration features to compare their cost.
+winit = ["dep:winit", "dep:softbuffer"]
+winit-csd = ["winit", "winit/wayland-csd-adwaita"]
+winit-csd-notitle = ["winit", "winit/wayland-csd-adwaita-notitle"]
+minifb = ["dep:minifb"]
+
+[dependencies]
+dgx-math = { path = "../../crates/dgx-math" }
+dgx-render = { path = "../../crates/dgx-render" }
+minifb = { version = "0.29", optional = true }
+softbuffer = { version = "0.4", optional = true }
+winit = { version = "0.30", optional = true, default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+
+[[bin]]
+name = "winit-softbuffer"
+required-features = ["winit"]
+
+[[bin]]
+name = "minifb"
+required-features = ["minifb"]

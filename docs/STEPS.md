@@ -170,9 +170,12 @@ out the exact arithmetic.
 
 ## Phase 3: first vertical slice (`dgx-app`, `dgx-plot`)
 
-- [ ] **3.1 Windowing decision.** Prototype `winit` + `softbuffer` and `minifb`
-  on X11, Wayland, macOS and Windows: HiDPI, resize, input. Record the choice in
-  `docs/decisions/`.
+- [ ] **3.1 Windowing decision.** Awaiting approval of
+  [`docs/decisions/0002-window-library.md`](decisions/0002-window-library.md):
+  winit + softbuffer. Both candidates were prototyped and driven under Xvfb
+  (`prototypes/window`). minifb is lighter (32 crates vs 69-79, 17 s vs
+  49 s build, 1.2 vs 2.8 MB), but it loses key taps shorter than a frame, has
+  no HiDPI support, polls while idle, and presents 7x slower.
 - [ ] **3.2 Window shell.** Present the `Canvas`, handle resize and scale
   factor, exit non-zero when no window can be created.
 - [ ] **3.3 Keymap.** A table from keys to `Command`; complete `Command` and
