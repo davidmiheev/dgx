@@ -4,9 +4,11 @@
 //! The dumps are not committed; `scripts/sync-goldens.sh` makes them. Without
 //! them (as in CI for now) the test only says so.
 
-use dgx_golden::fb::{self, Kind};
+mod common;
+
+use dgx_golden::fb;
 use dgx_render::palette::{self, Mode, Spec, named::*};
-use dgx_render::{Canvas, Command, DrawList, Shader, Shading, Vertex, render, render_serial};
+use dgx_render::{Canvas, render, render_serial};
 
 /// The palette inputs of each raster scene, as the C draw functions set them
 /// (`SetShadingColor`, then `pallette(first, second, modeColor, 64)`).
@@ -50,52 +52,6 @@ fn mismatches(canvas: &Canvas, expected: &fb::Buffers) -> (usize, usize) {
     (colour, depth)
 }
 
-fn draw_list(frame: &fb::Frame) -> (DrawList, Shading) {
-    let commands = frame
-        .commands
-        .iter()
-        .map(|c| {
-            let v = [0, 1, 2].map(|k| Vertex {
-                x: c.x[k],
-                y: c.y[k],
-                q: c.q[k],
-            });
-            match c.kind {
-                Kind::FlatTri => Command::Tri {
-                    v,
-                    colour: c.colour,
-                },
-                Kind::Segment => Command::Segment {
-                    a: v[0],
-                    b: v[1],
-                    colour: c.colour,
-                },
-                Kind::ShadedTri => Command::ShadedTri {
-                    v,
-                    shader: match c.shader {
-                        fb::Shader::Phong => Shader::Phong,
-                        fb::Shader::Height => Shader::Height,
-                        fb::Shader::None => unreachable!("checked by the reader"),
-                    },
-                    attrs: c.attrs,
-                    attr_count: c.attr_count,
-                },
-            }
-        })
-        .collect();
-    let palette = Box::new(frame.palette.clone().try_into().expect("2048 entries"));
-    (
-        DrawList {
-            background: frame.background,
-            commands,
-        },
-        Shading {
-            light: frame.light,
-            palette,
-        },
-    )
-}
-
 #[test]
 fn every_raster_dump_replays_bit_for_bit() {
     if !fb::available() {
@@ -112,7 +68,7 @@ fn every_raster_dump_replays_bit_for_bit() {
     let mut report = Vec::new();
     for scene in scenes {
         let (frame, expected) = fb::load(scene).expect("dump present");
-        let (list, shading) = draw_list(&frame);
+        let (list, shading) = common::draw_list(&frame);
 
         let built = palette::build(&palette_spec(scene));
         let wrong = built

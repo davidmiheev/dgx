@@ -108,8 +108,11 @@ code's π is `3.14159265358`; use the inputs as written, not your own grid.
 
 ## Rasterizer dumps (`fb/`)
 
-For each `raster` scene, three files hold the C rasterizer's input and output
-for that frame, so a rasterizer can be checked on its own:
+For each `raster` scene, four files hold a frame's geometry and the C
+rasterizer's input and output, so projection and rasterization can each be
+checked on their own:
+
+- `<scene>.geom`: the world-space geometry and the camera it was projected with;
 
 - `<scene>.cmds`: the commands, the light and the palette;
 - `<scene>.ppm`: the colour buffer the commands produced, before any text was
@@ -126,6 +129,23 @@ for that frame, so a rasterizer can be checked on its own:
 | 3 x f32 | the unit light vector, as the Phong shader reads it |
 | 2048 x u32 | the palette, `0x00RRGGBB`, index `diffuse * 32 + specular` |
 | 176 per command | u8 type (0 flat triangle, 1 shaded triangle, 2 segment), u8 shader (0 none, 1 Phong, 2 height), u8 attributes per vertex, u8 0, u32 colour `0x00RRGGBB` (flat triangle, segment), f64 x[3], f64 y[3], f64 q[3] (a segment uses two vertices), f32 attributes[3][8] |
+
+`<scene>.geom` is little-endian: the input of the projection stage, recorded at
+`rasterTriA` and at the three 3D segment sites (axes, floor grid,
+`emitSeg3`):
+
+| Bytes | Content |
+|---|---|
+| 8 | `DGXGM001` |
+| 4 x u32 | width, height, triangle count, segment count |
+| 20 x f64 | `M` (9, row-major), `cameraPos`, `screenPos`, `centre` (3), `xc`, `yc`, `xmin`, `xmax`, `ymin`, `ymax` |
+| 176 per triangle | u8 shader (0 none, 1 Phong, 2 height), u8 attributes per vertex (0: flat), u16 0, u32 flat colour `0x00RRGGBB`, f64 corners[3][3], f32 attributes[3][8] |
+| 56 per segment | u32 colour `0x00RRGGBB`, u32 0, f64 a[3], f64 b[3] |
+
+Each C draw function rasterizes all its triangles, then all its segments, so
+projecting the triangles and then the segments with `dgx-render`'s
+`Projection` reproduces `<scene>.cmds` exactly (`tests/projection.rs`). The
+triangles are also each plot's tessellation, with normals.
 
 Commands are in submission order. The depth test is strict (`q > depth`), so
 order decides ties. `crates/dgx-golden/src/fb.rs` reads the dumps, and

@@ -1,6 +1,7 @@
 //! Reader for the rasterizer dumps of `raster` scenes (`tests/golden/fb/`):
-//! the C rasterizer's commands for one frame, and the colour and depth
-//! buffers they produced. The format is specified in `tests/golden/README.md`.
+//! the world-space geometry of one frame (`.geom`), the C rasterizer's
+//! commands it was projected to (`.cmds`), and the colour and depth buffers
+//! they produced. The formats are specified in `tests/golden/README.md`.
 
 use std::fmt;
 use std::path::Path;
@@ -223,6 +224,155 @@ pub fn parse_buffers(
     Ok(Buffers { colour, depth })
 }
 
+const GEOM_MAGIC: &[u8; 8] = b"DGXGM001";
+const GEOM_HEADER: usize = 8 + 4 * 4 + 20 * 8;
+const GEOM_TRIANGLE: usize = 4 + 4 + 9 * 8 + 3 * MAX_ATTRS * 4;
+const GEOM_SEGMENT: usize = 8 + 6 * 8;
+
+/// A world-space triangle as it entered C's `rasterTriA`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeomTriangle {
+    /// Shader passed in (used only when `attr_count > 0`).
+    pub shader: Shader,
+    /// Attributes per vertex; 0 means flat colour.
+    pub attr_count: usize,
+    /// `0x00RRGGBB` used when there are no attributes.
+    pub flat_colour: u32,
+    /// World coordinates of the corners.
+    pub v: [[f64; 3]; 3],
+    /// Per-corner attributes; entries past `attr_count` are 0.
+    pub attrs: [[f32; MAX_ATTRS]; 3],
+}
+
+/// A world-space segment (axes, floor grid, contours, iso-curves).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeomSegment {
+    /// `0x00RRGGBB`.
+    pub colour: u32,
+    /// First end, world coordinates.
+    pub a: [f64; 3],
+    /// Second end, world coordinates.
+    pub b: [f64; 3],
+}
+
+/// One frame's projection input (`fb/<scene>.geom`): the camera, the
+/// viewport mapping, and the geometry in submission order. C rasterizes all
+/// triangles first, then all segments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Geometry {
+    /// Canvas width in pixels.
+    pub width: usize,
+    /// Canvas height in pixels.
+    pub height: usize,
+    /// World-to-camera rotation `M`, row-major.
+    pub rotation: [[f64; 3]; 3],
+    /// `cameraPos`.
+    pub camera_pos: f64,
+    /// `screenPos`.
+    pub screen_pos: f64,
+    /// Centre of the plotted object.
+    pub centre: [f64; 3],
+    /// Units per pixel, horizontal and vertical (`xc`, `yc`).
+    pub scale: [f64; 2],
+    /// Scene window `xmin, xmax, ymin, ymax`.
+    pub window: [f64; 4],
+    /// Triangles, in `rasterTriA` order.
+    pub triangles: Vec<GeomTriangle>,
+    /// Segments, in recording order.
+    pub segments: Vec<GeomSegment>,
+}
+
+/// Parse a `.geom` file.
+pub fn parse_geometry(bytes: &[u8]) -> Result<Geometry, FormatError> {
+    if bytes.len() < GEOM_HEADER || &bytes[..8] != GEOM_MAGIC {
+        return err("not a DGXGM001 dump");
+    }
+    let mut r = Reader(&bytes[8..]);
+    let (width, height) = (r.u32() as usize, r.u32() as usize);
+    let (tris, segs) = (r.u32() as usize, r.u32() as usize);
+    let mut rotation = [[0.0; 3]; 3];
+    for row in &mut rotation {
+        for x in row.iter_mut() {
+            *x = r.f64();
+        }
+    }
+    let (camera_pos, screen_pos) = (r.f64(), r.f64());
+    let centre = [r.f64(), r.f64(), r.f64()];
+    let scale = [r.f64(), r.f64()];
+    let window = [r.f64(), r.f64(), r.f64(), r.f64()];
+    if r.0.len() != tris * GEOM_TRIANGLE + segs * GEOM_SEGMENT {
+        return err(format!(
+            "expected {tris} triangles and {segs} segments, found {} bytes",
+            r.0.len()
+        ));
+    }
+    let mut triangles = Vec::with_capacity(tris);
+    for i in 0..tris {
+        let shader = match r.u8() {
+            0 => Shader::None,
+            1 => Shader::Phong,
+            2 => Shader::Height,
+            s => return err(format!("triangle {i}: unknown shader {s}")),
+        };
+        let attr_count = r.u8() as usize;
+        if attr_count > MAX_ATTRS {
+            return err(format!("triangle {i}: {attr_count} attributes"));
+        }
+        r.u8();
+        r.u8();
+        let flat_colour = r.u32();
+        let mut v = [[0.0; 3]; 3];
+        for corner in &mut v {
+            for x in corner.iter_mut() {
+                *x = r.f64();
+            }
+        }
+        let mut attrs = [[0.0; MAX_ATTRS]; 3];
+        for corner in &mut attrs {
+            for a in corner.iter_mut() {
+                *a = r.f32();
+            }
+        }
+        triangles.push(GeomTriangle {
+            shader,
+            attr_count,
+            flat_colour,
+            v,
+            attrs,
+        });
+    }
+    let mut segments = Vec::with_capacity(segs);
+    for _ in 0..segs {
+        let colour = r.u32();
+        r.u32();
+        let a = [r.f64(), r.f64(), r.f64()];
+        let b = [r.f64(), r.f64(), r.f64()];
+        segments.push(GeomSegment { colour, a, b });
+    }
+    Ok(Geometry {
+        width,
+        height,
+        rotation,
+        camera_pos,
+        screen_pos,
+        centre,
+        scale,
+        window,
+        triangles,
+        segments,
+    })
+}
+
+/// Load `fb/<scene>.geom`, or `None` if the dumps were not generated.
+///
+/// # Panics
+///
+/// If the file exists but is malformed: this is a test helper.
+pub fn load_geometry(scene: &str) -> Option<Geometry> {
+    let bytes = std::fs::read(crate::dir().join("fb").join(format!("{scene}.geom"))).ok()?;
+    Some(parse_geometry(&bytes).unwrap_or_else(|e| panic!("{scene}.geom: {e}")))
+}
+
 /// Load `fb/<scene>.*` from the golden directory, or `None` if the dumps were
 /// not generated (they are not committed; `scripts/sync-goldens.sh` makes them).
 ///
@@ -306,6 +456,57 @@ mod tests {
         for bad in [(3, 0, 0, 0), (1, 0, 6, 0), (0, 1, 0, 0), (1, 1, 9, 0)] {
             assert!(parse_frame(&frame_bytes(&[bad])).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn parses_geometry() {
+        let mut b = GEOM_MAGIC.to_vec();
+        for v in [800u32, 700, 1, 1] {
+            b.extend(v.to_le_bytes());
+        }
+        for k in 0..20 {
+            b.extend((k as f64).to_le_bytes());
+        }
+        b.extend([1, 6, 0, 0]);
+        b.extend(0x0012_3456u32.to_le_bytes());
+        for k in 0..9 {
+            b.extend((k as f64 * 0.5).to_le_bytes());
+        }
+        for k in 0..3 * MAX_ATTRS {
+            b.extend((k as f32).to_le_bytes());
+        }
+        b.extend(0x00ff_00ffu32.to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        for k in 0..6 {
+            b.extend((k as f64 - 1.0).to_le_bytes());
+        }
+        let g = parse_geometry(&b).unwrap();
+        assert_eq!((g.width, g.height), (800, 700));
+        assert_eq!(g.rotation[1], [3.0, 4.0, 5.0]);
+        assert_eq!(
+            (g.camera_pos, g.screen_pos, g.centre),
+            (9.0, 10.0, [11.0, 12.0, 13.0])
+        );
+        assert_eq!(
+            (g.scale, g.window),
+            ([14.0, 15.0], [16.0, 17.0, 18.0, 19.0])
+        );
+        let t = &g.triangles[0];
+        assert_eq!(
+            (t.shader, t.attr_count, t.flat_colour),
+            (Shader::Phong, 6, 0x0012_3456)
+        );
+        assert_eq!(t.v[2], [3.0, 3.5, 4.0]);
+        assert_eq!(t.attrs[2][7], 23.0);
+        assert_eq!(
+            g.segments[0],
+            GeomSegment {
+                colour: 0x00ff_00ff,
+                a: [-1.0, 0.0, 1.0],
+                b: [2.0, 3.0, 4.0]
+            }
+        );
+        assert!(parse_geometry(&b[..b.len() - 1]).is_err());
     }
 
     #[test]
