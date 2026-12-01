@@ -1,7 +1,7 @@
 //! The `dgraphx` binary.
 //!
-//! There is no window yet: `dgraphx --dump frame.ppm` renders the start-up
-//! state headless. The interactive shell lands in Phase 3 (`docs/STEPS.md`).
+//! There is no window yet: `dgraphx --dump frame.png` (or `.ppm`) renders the
+//! start-up state headless. The interactive shell lands in Phase 3 (`docs/STEPS.md`).
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -13,7 +13,7 @@ use dgx_app::state::AppState;
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
-const USAGE: &str = "usage: dgraphx --dump <file.ppm> [--size <width>x<height>]";
+const USAGE: &str = "usage: dgraphx --dump <file.png|file.ppm> [--size <width>x<height>]";
 
 /// Frame size of the benchmarks in the migration plan.
 const DEFAULT_SIZE: (usize, usize) = (800, 700);
@@ -56,10 +56,27 @@ fn main() -> ExitCode {
 }
 
 fn dump(path: &Path, width: usize, height: usize) -> std::io::Result<()> {
+    // Check the format before creating the file, so a bad name leaves nothing behind.
+    let png = match path.extension().and_then(|e| e.to_str()) {
+        Some("ppm") => false,
+        Some("png") if cfg!(feature = "export") => true,
+        _ => {
+            return Err(std::io::Error::other(if cfg!(feature = "export") {
+                "the file name must end in .png or .ppm"
+            } else {
+                "the file name must end in .ppm (PNG needs the export feature)"
+            }));
+        }
+    };
     let mut canvas = Canvas::new(width, height);
     render(&AppState::default(), Quality::Full, &mut canvas);
     let mut out = BufWriter::new(File::create(path)?);
-    canvas.write_ppm(&mut out)?;
+    if png {
+        #[cfg(feature = "export")]
+        canvas.write_png(&mut out)?;
+    } else {
+        canvas.write_ppm(&mut out)?;
+    }
     out.flush()
 }
 

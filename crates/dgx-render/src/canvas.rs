@@ -104,6 +104,23 @@ impl Canvas {
             .collect();
         out.write_all(&bytes)
     }
+
+    /// Write the colour buffer as an 8-bit RGB PNG (feature `export`).
+    #[cfg(feature = "export")]
+    pub fn write_png(&self, out: impl Write) -> io::Result<()> {
+        let size = |n: usize| u32::try_from(n).map_err(io::Error::other);
+        let mut encoder = png::Encoder::new(out, size(self.width)?, size(self.height)?);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let bytes: Vec<u8> = self
+            .color
+            .iter()
+            .flat_map(|&c| [(c >> 16) as u8, (c >> 8) as u8, c as u8])
+            .collect();
+        let mut writer = encoder.write_header().map_err(io::Error::other)?;
+        writer.write_image_data(&bytes).map_err(io::Error::other)?;
+        writer.finish().map_err(io::Error::other)
+    }
 }
 
 #[cfg(test)]
@@ -145,6 +162,30 @@ mod tests {
     fn empty_canvas_has_no_bands() {
         assert_eq!(Canvas::new(0, 10).bands(32).count(), 0);
         assert_eq!(Canvas::new(10, 0).bands(32).count(), 0);
+    }
+
+    #[cfg(feature = "export")]
+    #[test]
+    fn png_round_trips() {
+        let mut canvas = Canvas::new(3, 2);
+        canvas.clear(rgb(1, 2, 3));
+        canvas.color[4] = rgb(0xfe, 0x80, 0x00);
+        let mut out = Vec::new();
+        canvas.write_png(&mut out).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(out))
+            .read_info()
+            .unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (3, 2, png::ColorType::Rgb)
+        );
+        let pixels: Vec<Rgb> = buf[..info.buffer_size()]
+            .chunks_exact(3)
+            .map(|p| rgb(p[0], p[1], p[2]))
+            .collect();
+        assert_eq!(pixels, canvas.color());
     }
 
     #[test]

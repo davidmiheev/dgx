@@ -38,7 +38,7 @@ jobs:
       - name: Renderer without the parallel feature
         run: cargo test -p dgx-render --no-default-features --locked
       - name: Headless frame
-        run: cargo run --locked -p dgx-app -- --dump frame.ppm --size 80x70
+        run: cargo run --locked -p dgx-app -- --dump frame.png --size 80x70
 
   msrv:
     runs-on: ubuntu-latest

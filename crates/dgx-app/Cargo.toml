@@ -12,6 +12,11 @@ publish.workspace = true
 name = "dgraphx"
 path = "src/main.rs"
 
+[features]
+default = ["export"]
+# `--dump frame.png` (PPM always works).
+export = ["dgx-render/export"]
+
 [dependencies]
 dgx-expr.workspace = true
 dgx-math.workspace = true
