@@ -1,6 +1,6 @@
 # 0002. Window library
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-01
 - **Step:** 3.1 in [`docs/STEPS.md`](../STEPS.md)
 
