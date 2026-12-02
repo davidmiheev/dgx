@@ -5,7 +5,7 @@
 //! The fields mirror C's globals (named in each doc), with C's start-up
 //! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
 
-use dgx_expr::Exprs;
+use dgx_expr::{Exprs, Slot};
 use dgx_math::camera::KEY_STEP_DEG;
 use dgx_math::solvers::DEFAULT_MAX_ITER;
 use dgx_math::{Axis, Camera, Plane};
@@ -171,6 +171,11 @@ pub struct AppState {
     /// Bumped on every change that invalidates tessellation caches
     /// (`renderEpoch` in C).
     pub epoch: u64,
+    /// The plot still places the camera (`key == 0` in C): from selecting a
+    /// variant or a mode until the user moves the camera or zooms. While
+    /// set, a plot whose placement depends on its functions (the tube)
+    /// moves the camera again when they change.
+    pub auto_place: bool,
 }
 
 impl Default for AppState {
@@ -196,6 +201,7 @@ impl Default for AppState {
             max_iter: DEFAULT_MAX_ITER,
             editor: None,
             epoch: 0,
+            auto_place: true,
         }
     }
 }
@@ -307,19 +313,35 @@ pub enum Redraw {
     Quit,
 }
 
-/// Where a variant puts the camera when it is selected: screen distance and
-/// eye-to-screen distance (`InitCameraPosition` in C).
+/// Where the plot puts the camera: screen distance and eye-to-screen
+/// distance (`InitCameraPosition` in C), from the extent in y of what it
+/// draws, `near` the largest: `(near + 5, 2 (near - far))`.
 ///
-/// C calls it from the draw function on every frame until the user moves the
-/// camera or zooms, and selecting a variant re-arms it (`InitKey`). For
-/// variant 1 the position is fixed, so placing it once on selection is the
-/// same. Variants 2 to 7 place the camera from their geometry; they come
-/// with Phase 4.
-fn placement(mode: Mode, variant: u8) -> Option<(f64, f64)> {
-    match (mode, variant) {
-        // DrawGraph3DX over [-5, 5]: (b + 5, 2 (b - a)).
-        (Mode::ThreeD, 1) => Some((10.0, 20.0)),
-        _ => None,
+/// C places it from the draw function on every frame while `key == 0`
+/// ([`AppState::auto_place`]). The placement only changes with the variant
+/// and its functions, so the port places it when either changes. Variants 3
+/// to 7 come with the rest of Phase 4.
+fn placement(state: &AppState) -> Option<(f64, f64)> {
+    let (near, far) = match (state.mode, state.variant) {
+        // DrawGraph3DX over [-5, 5].
+        (Mode::ThreeD, 1) => (5.0, -5.0),
+        // ParametricCurve3D: the extent of cy.
+        (Mode::ThreeD, 2) => {
+            let cy = state.exprs.get(Slot::Cy);
+            dgx_plot::tube::y_range(|t| cy.eval(&[t]), dgx_plot::tube::RANGE)
+        }
+        _ => return None,
+    };
+    Some((near + 5.0, 2.0 * (near - far)))
+}
+
+/// Place the camera for the current plot, while the plot places it.
+fn place(state: &mut AppState) {
+    if !state.auto_place {
+        return;
+    }
+    if let Some((pos, focus)) = placement(state) {
+        state.camera.set_position(pos, focus);
     }
 }
 
@@ -338,9 +360,8 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
         Command::Quit => Redraw::Quit,
         Command::SelectVariant(n) if n <= state.mode.max_variant() => {
             state.variant = n;
-            if let Some((pos, focus)) = placement(state.mode, n) {
-                state.camera.set_position(pos, focus);
-            }
+            state.auto_place = true;
+            place(state);
             if n >= 4 {
                 state.epoch += 1;
                 Redraw::Geometry
@@ -365,6 +386,7 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             state.flags.axes = false;
             state.flags.plot = true;
             state.flags.lit = state.mode == Mode::ThreeD;
+            state.auto_place = true;
             // The editor takes the keys while open, Ctrl too; just in case.
             state.editor = None;
             state.epoch += 1;
@@ -400,10 +422,12 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
         }
         Command::Distance(delta) => {
             state.camera.change_camera_pos(delta);
+            state.auto_place = false;
             Redraw::Frame
         }
         Command::Zoom(delta) => {
             state.camera.change_screen_pos(delta);
+            state.auto_place = false;
             Redraw::Frame
         }
         Command::SetArrowTarget(target) => {
@@ -479,7 +503,13 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             state.editor = Some(Editor::open(target, state));
             Redraw::Overlay
         }
-        Command::Edit(edit) => editor::apply(state, edit),
+        Command::Edit(edit) => {
+            let redraw = editor::apply(state, edit);
+            if redraw == Redraw::Geometry {
+                place(state);
+            }
+            redraw
+        }
     }
 }
 
@@ -617,6 +647,62 @@ mod tests {
         assert_eq!(state.camera.camera_pos(), 32.0);
         update(&mut state, Command::SelectVariant(1));
         assert_eq!(state.camera.camera_pos(), 30.0);
+    }
+
+    /// The camera's (eye, screen) distances.
+    fn distances(state: &AppState) -> (f64, f64) {
+        (state.camera.camera_pos(), state.camera.screen_pos())
+    }
+
+    /// Set `cy` through the editor, as `i` does.
+    fn set_cy(state: &mut AppState, source: &str) -> Redraw {
+        update(state, Command::OpenEditor);
+        while state
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.target != Target::Expr(Slot::Cy))
+        {
+            update(state, Command::Edit(Edit::Next));
+        }
+        update(state, Command::Edit(Edit::End));
+        for _ in 0..200 {
+            update(state, Command::Edit(Edit::Backspace));
+        }
+        for c in source.chars() {
+            update(state, Command::Edit(Edit::Insert(c)));
+        }
+        update(state, Command::Edit(Edit::Apply))
+    }
+
+    #[test]
+    fn the_tube_places_the_camera_from_cy_until_it_is_moved() {
+        let mut state = AppState::default();
+        update(&mut state, Command::SelectVariant(2));
+        // cy = 5 sin t: (5 + 5, 2 (5 + 5)).
+        assert_eq!(distances(&state), (30.0, 10.0));
+        // While the plot places the camera, a new cy moves it.
+        assert_eq!(set_cy(&mut state, "2*sin(t)"), Redraw::Geometry);
+        assert_eq!(distances(&state), (15.0, 7.0));
+        // A constant has no extent: C falls back to [-5, 5].
+        set_cy(&mut state, "1");
+        assert_eq!(distances(&state), (30.0, 10.0));
+        // Once the user moves the camera or zooms, it stays.
+        update(&mut state, Command::Zoom(1.0));
+        assert!(!state.auto_place);
+        set_cy(&mut state, "2*sin(t)");
+        assert_eq!(distances(&state), (30.0, 11.0));
+        // Selecting the variant again places it.
+        update(&mut state, Command::SelectVariant(2));
+        assert_eq!(distances(&state), (15.0, 7.0));
+        update(&mut state, Command::Distance(-1.0));
+        set_cy(&mut state, "sin(t)");
+        assert_eq!(distances(&state), (14.0, 6.0));
+        // So does switching mode and back.
+        update(&mut state, Command::ToggleMode);
+        update(&mut state, Command::ToggleMode);
+        assert!(state.auto_place);
+        update(&mut state, Command::SelectVariant(2));
+        assert_eq!(distances(&state), (10.0, 6.0));
     }
 
     #[test]

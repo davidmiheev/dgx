@@ -12,7 +12,7 @@
 //! - in 3D, the camera rotation, to 1e-9 (C's degree constant is truncated;
 //!   see `dgx-math/tests/golden_camera.rs`), and the camera distances and
 //!   centre exactly where the variant's camera placement is ported (the title
-//!   screen and variant 1). In 2D C keeps the 3D rotation, unused, where the
+//!   screen and variants 1 and 2). In 2D C keeps the 3D rotation, unused, where the
 //!   port resets it; it is not compared.
 
 use dgx_app::script::{self, Step};
@@ -147,7 +147,7 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
         for (k, (a, e)) in rows.as_flattened().iter().zip(expected).enumerate() {
             diff.close(&format!("camera.rotation[{k}]"), *a, *e, ROTATION_TOL);
         }
-        if state.variant <= 1 {
+        if state.variant <= 2 {
             let camera = &state.camera;
             let distances = [camera.camera_pos(), camera.screen_pos()];
             let parts = [

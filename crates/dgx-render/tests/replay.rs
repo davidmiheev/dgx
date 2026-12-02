@@ -25,7 +25,7 @@ fn palette_spec(scene: &str) -> Spec {
         "3d-1" | "3d-1-flat" | "3d-1-axes" => spec(Mode::Lit, BLUE, GREEN, GREEN),
         "3d-1-height" | "3d-1-height-flat" => spec(Mode::Ramp, BLUE, GREEN, GREEN),
         // Variant 2: ParametricCurve3D sets BLUE, then pallette(BLUE, BLACK, 1).
-        "3d-2" => spec(Mode::Lit, BLUE, BLACK, BLUE),
+        "3d-2" | "3d-2-flat" | "3d-2-axes" => spec(Mode::Lit, BLUE, BLACK, BLUE),
         // Variant 3: ParametricGraph3D(..., RED, BLUE, ...) sets MAGENTA.
         "3d-3" => spec(Mode::Lit, RED, BLUE, MAGENTA),
         // Variant 4: DrawPolytope sets BLUE, then pallette(RED, BLUE, 1).

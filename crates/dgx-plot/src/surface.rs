@@ -9,12 +9,12 @@
 //! follows C, so the output matches C's dumped geometry exactly
 //! (`tests/golden_surface.rs`).
 
-use dgx_math::c::{self, Vec3};
+use dgx_math::c;
 use dgx_render::{MAX_ATTRS, PALETTE_LEN, Rgb, Shader};
 
 use crate::Quality;
 use crate::eye::Eye;
-use crate::overlay::{self, Samples, shade_level};
+use crate::overlay::{self, Samples};
 use crate::scene::{Sink, Triangle};
 
 /// Grid spacing in x and y (`EPS_X`, `EPS_Y`).
@@ -295,7 +295,7 @@ impl Quads<'_> {
                 let flat = if na > 0 {
                     0 // unused
                 } else if self.style.lit {
-                    self.flat_lit(&v3, to_eye)
+                    self.eye.flat_lit(&v3, to_eye, self.palette)
                 } else {
                     let h = s.centres[iy * nxc + ix];
                     self.palette[height_level(h) * 32]
@@ -309,20 +309,6 @@ impl Quads<'_> {
                 });
             }
         }
-    }
-
-    /// Per-face lighting (`flatShade`): the face normal turned towards the
-    /// eye, then the diffuse and specular levels.
-    fn flat_lit(&self, t: &[Vec3; 3], to_eye: Vec3) -> Rgb {
-        let e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
-        let e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
-        let mut n = c::normalize(c::cross(e1, e2));
-        if c::dot(n, to_eye) < 0.0 {
-            n = n.map(|x| -x);
-        }
-        let light = self.eye.light;
-        let (r, n) = c::reflect(light, n);
-        self.palette[shade_level(c::dot(n, light), 64) * 32 + shade_level(c::dot(r, to_eye), 32)]
     }
 }
 

@@ -8,7 +8,7 @@
 #   1. it starts on the title screen, exactly the dumped one (800x700), and
 #      `1` shows exactly the dumped variant 1;
 #   2. resized to 640x480, it shows exactly the dump at that size;
-#   3. keys reach the app: `2` shows variant 2 (blank for now), `1` variant 1;
+#   3. keys reach the app: `2` shows variant 2 (the tube), `1` variant 1;
 #   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
 #      distances), the window shows exactly `--dump --keys` with the same keys;
 #   5. the mouse, each against `--dump --script` with the same drags: a
@@ -184,6 +184,7 @@ echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
 
 distinct title "$tmp/title.png" "$tmp/v1.png"
+distinct key-2 "$tmp/v1-small.png" "$tmp/v2-small.png"
 
 DGRAPHX_TRACE=1 start
 shows title "$tmp/title.png"

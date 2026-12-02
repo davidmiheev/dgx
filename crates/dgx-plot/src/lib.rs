@@ -5,14 +5,14 @@
 //! in statics), then emits world-space [`Triangle`]s and [`Segment`]s for the
 //! current camera into a [`Sink`]: [`Geometry`] keeps them, [`Projector`]
 //! turns them into draw-list commands. The output matches the C version's
-//! dumped geometry exactly (`tests/golden_surface.rs`).
+//! dumped geometry exactly (`tests/golden_surface.rs`, `tests/golden_tube.rs`).
 //!
-//! Ported so far: [`Surface`], 3D variant 1, with the [`overlay`]s it draws.
-//! To come (Phase 4 in `docs/STEPS.md`), with the C functions:
+//! Ported so far: [`Surface`], 3D variant 1, with the [`overlay`]s it draws,
+//! and [`Tube`], 3D variant 2. To come (Phase 4 in `docs/STEPS.md`), with the
+//! C functions:
 //!
 //! | Plot | C | Notes |
 //! |---|---|---|
-//! | tube along `(cx, cy, cz)(t)` | `ParametricCurve3D` (`rings`), `tubeRingAt` | variant 2; parallel transport, NaN gaps |
 //! | parametric surface on [-π, π]² | `ParametricGraph3D` (`pgv`) | variant 3 |
 //! | polyhedron from `data.txt` | `DrawPolytope` | variant 4 |
 //! | solver grids | `DrawLinear3D` | variants 5-7 |
@@ -22,10 +22,12 @@ pub mod eye;
 pub mod overlay;
 pub mod scene;
 pub mod surface;
+pub mod tube;
 
 pub use eye::Eye;
 pub use scene::{Geometry, Projector, Segment, Sink, Triangle};
 pub use surface::{Style, Surface};
+pub use tube::Tube;
 
 /// How finely to tessellate a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
