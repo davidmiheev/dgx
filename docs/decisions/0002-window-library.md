@@ -58,6 +58,13 @@ emulated wheel buttons the X server also sends. That's what XTEST produced
 under Xvfb, so this path is untested here. It is winit's standard path on real
 hardware.
 
+*Correction (step 3.4):* the prototype sent its wheel clicks with `xdotool
+click --window`, which makes synthetic events, and winit ignores those. Sent
+through XTEST (without `--window`), the wheel does arrive, but twice per
+click: XTEST has no scroll valuators, so its wheel buttons aren't emulated,
+and winit 0.30 makes a wheel event of both the press and the release.
+Wheels that have valuators (libinput) give one event per click.
+
 Building the dgx crates alone takes 7 s. Render times were the same with both
 (23-25 ms per frame; it's the same `dgx-render`). At scale 2 the frame takes
 58 ms, because it has four times the pixels.

@@ -1,8 +1,11 @@
-//! Keys and state against the C version (step 3.3 in `docs/STEPS.md`).
+//! Keys, mouse and state against the C version (steps 3.3 and 3.4 in
+//! `docs/STEPS.md`).
 //!
 //! Replays `tests/golden/scenes.txt` from the start, as C's headless dump
-//! does: each `key` line through [`keymap::command`] and [`state::update`],
-//! as the window does. At each scene, the state must match C's dump:
+//! does, through [`script::play`]: keys through the keymap, drags and wheel
+//! clicks through the mouse map, as the window delivers them. Left-drags turn
+//! the view with C's trackball (`t`; the port starts with a turntable,
+//! decision 0003). At each scene, the state must match C's dump:
 //!
 //! - every `state.*` value the port has (`state.max_iter` comes with the
 //!   expression editor, step 3.8), exactly;
@@ -12,12 +15,9 @@
 //!   centre exactly where the variant's camera placement is ported (the title
 //!   screen and variant 1). In 2D C keeps the 3D rotation, unused, where the
 //!   port resets it; it is not compared.
-//!
-//! `drag` and `scroll` lines go through the commands C's mouse handler gives
-//! for them, until the mouse map (step 3.4).
 
-use dgx_app::keymap::{self, Key};
-use dgx_app::state::{self, AppState, ArrowTarget, Command, Mode, Spacing};
+use dgx_app::script::{self, Step};
+use dgx_app::state::{AppState, ArrowTarget, CameraMode, Mode, Spacing};
 use dgx_golden::Golden;
 use dgx_math::Axis;
 
@@ -25,101 +25,25 @@ const ROTATION_TOL: f64 = 1e-9;
 
 #[test]
 fn every_scene_matches_c() {
-    let script = std::fs::read_to_string(dgx_golden::dir().join("scenes.txt")).unwrap();
-    let mut state = AppState::default();
+    let text = std::fs::read_to_string(dgx_golden::dir().join("scenes.txt")).unwrap();
+    let steps = script::parse(&text).unwrap_or_else(|e| panic!("scenes.txt: {e}"));
+    let mut state = AppState {
+        camera_mode: CameraMode::Trackball,
+        ..AppState::default()
+    };
     let mut errors = Vec::new();
     let mut scenes = 0;
-    for (i, line) in script.lines().enumerate() {
-        let words: Vec<&str> = line.split('#').next().unwrap().split_whitespace().collect();
-        let at = || format!("scenes.txt:{}: {}", i + 1, line.trim());
-        let number = |s: &str| s.parse::<i32>().unwrap_or_else(|_| panic!("{}", at()));
-        match words[..] {
-            [] => {}
-            ["key", name, ref count @ ..] => {
-                let key = Key::from_keysym(name).unwrap_or_else(|| panic!("{}", at()));
-                for _ in 0..count.first().map_or(1, |c| number(c)) {
-                    if let Some(command) = keymap::command(&state, key) {
-                        state::update(&mut state, command);
-                    }
-                }
-            }
-            ["drag", ref args @ ..] => {
-                let args: Vec<i32> = args.iter().map(|a| number(a)).collect();
-                let [button, x, y, dx, dy, steps] = args[..] else {
-                    panic!("{}", at())
-                };
-                // Motion to (x + dx i / steps, y + dy i / steps), as dump.c.
-                let mut last = (x, y);
-                for i in 1..=steps {
-                    let to = (x + dx * i / steps, y + dy * i / steps);
-                    for command in motion(&state, button, to.0 - last.0, to.1 - last.1) {
-                        state::update(&mut state, command);
-                    }
-                    last = to;
-                }
-            }
-            ["scroll", dir, ref count @ ..] => {
-                for _ in 0..count.first().map_or(1, |c| number(c)) {
-                    let command = wheel(&state, dir == "up");
-                    state::update(&mut state, command);
-                }
-            }
-            ["shot" | "coarse" | "raster", scene] => {
+    for step in &steps {
+        match step {
+            Step::Shot(scene) => {
                 errors.extend(compare(scene, &dgx_golden::load(scene), &state));
                 scenes += 1;
             }
-            _ => panic!("unknown line {}", at()),
+            step => script::play(&mut state, step),
         }
     }
-    assert_eq!(scenes, dgx_golden::scene_names(&script).len());
+    assert_eq!(scenes, dgx_golden::scene_names(&text).len());
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-}
-
-/// The commands C's mouse handler gives for a motion of `(dx, dy)` pixels
-/// with `button` held.
-fn motion(state: &AppState, button: i32, dx: i32, dy: i32) -> Vec<Command> {
-    match (state.mode, button) {
-        // RotateDrag(dx, dy).
-        (Mode::ThreeD, 1) => vec![Command::Drag {
-            dx: dx.into(),
-            dy: dy.into(),
-        }],
-        // ChangeCameraPosition(dy * 0.1).
-        (Mode::ThreeD, 3) => vec![Command::Distance(f64::from(dy) * 0.1)],
-        // xshift(dx > 0 ? -1 : 1, 0.002 |dx|), yshift(dy > 0 ? 1 : -1, 0.002 |dy|).
-        (Mode::TwoD, 1) => {
-            let by = |d: i32| f64::from(d.signum()) * (0.002 * f64::from(d.abs()));
-            vec![Command::PanPlane {
-                x: -by(dx),
-                y: by(dy),
-            }]
-        }
-        // scale(dy > 0 ? -1 : 1, cx, cx, 1 + |dy| 0.01) about the middle.
-        (Mode::TwoD, 3) => vec![Command::ZoomPlane {
-            dir: if dy > 0 { -1 } else { 1 },
-            centre: middle(state),
-            factor: 1.0 + f64::from(dy.abs()) * 0.01,
-        }],
-        _ => vec![],
-    }
-}
-
-/// The command C's mouse handler gives for a wheel click.
-fn wheel(state: &AppState, up: bool) -> Command {
-    let dir = if up { -1 } else { 1 };
-    match state.mode {
-        Mode::ThreeD => Command::Distance(f64::from(dir) * 0.5),
-        Mode::TwoD => Command::ZoomPlane {
-            dir,
-            centre: middle(state),
-            factor: 1.1,
-        },
-    }
-}
-
-fn middle(state: &AppState) -> f64 {
-    let [xmin, xmax, ..] = state.plane.window();
-    (xmin + xmax) / 2.0
 }
 
 /// Differences from C, one line each.

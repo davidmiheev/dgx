@@ -1,10 +1,12 @@
 //! The `dgraphx` binary.
 //!
 //! `dgraphx` opens the window; `--variant <n>` starts on variant `n` of 3D
-//! mode instead of the title screen, and `--keys` presses keys first (X
-//! keysym names, as in C's scene scripts and `xdotool`: `--keys "x Right
-//! Right L"`). `dgraphx --dump frame.png` (or `.ppm`) renders the same frame
-//! headless instead. Without a display, the window fails with exit status 1.
+//! mode instead of the title screen, `--keys` presses keys first (X keysym
+//! names, as in C's scene scripts and `xdotool`: `--keys "x Right Right L"`),
+//! and `--script <file>` plays a scene script first (keys, drags and wheel
+//! clicks; see `dgx_app::script`), in the order given. `dgraphx --dump
+//! frame.png` (or `.ppm`) renders the same frame headless instead. Without a
+//! display, the window fails with exit status 1.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -12,13 +14,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use dgx_app::Renderer;
-use dgx_app::keymap::{self, Key};
+use dgx_app::keymap::Key;
+use dgx_app::script::{self, Step};
 use dgx_app::state::{self, AppState, Command};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
-const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"]
-       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--scale <factor>]";
+const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>]
+       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--scale <factor>]";
 
 /// The C version's window size, and the frame size of the benchmarks in the
 /// migration plan.
@@ -44,11 +47,11 @@ enum Cli {
 }
 
 /// Where the app starts: on `variant` of 3D mode (0: the title screen), then
-/// after pressing `keys`.
+/// after `steps` (keys, drags, wheel clicks).
 #[derive(Debug, Default, PartialEq)]
 struct Start {
     variant: u8,
-    keys: Vec<Key>,
+    steps: Vec<Step>,
 }
 
 fn main() -> ExitCode {
@@ -90,13 +93,8 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     if start.variant > 0 {
         state::update(&mut app, Command::SelectVariant(start.variant));
     }
-    for &key in &start.keys {
-        match keymap::command(&app, key) {
-            None | Some(Command::Quit) => {}
-            Some(command) => {
-                state::update(&mut app, command);
-            }
-        }
+    for step in &start.steps {
+        script::play(&mut app, step);
     }
     app
 }
@@ -189,13 +187,21 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             "--keys" => {
                 let value = args.next().ok_or("--keys needs key names")?;
                 for name in value.split_whitespace() {
-                    start.keys.push(Key::from_keysym(name).ok_or_else(|| {
+                    let key = Key::from_keysym(name).ok_or_else(|| {
                         format!(
                             "unknown key '{name}' in --keys; use X keysym names such as \
                              Right, Return, BackSpace, Control_L, plus or x"
                         )
-                    })?);
+                    })?;
+                    start.steps.push(Step::Key { key, count: 1 });
                 }
+            }
+            "--script" => {
+                let value = args.next().ok_or("--script needs a file name")?;
+                let text = std::fs::read_to_string(value)
+                    .map_err(|e| format!("cannot read {value}: {e}"))?;
+                let steps = script::parse(&text).map_err(|e| format!("{value}: {e}"))?;
+                start.steps.extend(steps);
             }
             other => return Err(format!("unknown argument '{other}'")),
         }
@@ -242,7 +248,7 @@ mod tests {
     fn variant(variant: u8) -> Start {
         Start {
             variant,
-            keys: vec![],
+            steps: vec![],
         }
     }
 
@@ -329,7 +335,7 @@ mod tests {
             panic!("window")
         };
         let keys = [Key::Char('x'), Key::Right, Key::Char('+'), Key::Char('L')];
-        assert_eq!(start.keys, keys);
+        assert_eq!(start.steps, keys.map(|key| Step::Key { key, count: 1 }));
         let err = parse_args(&args(&["--keys", "x Rigth"])).unwrap_err();
         assert!(err.starts_with("unknown key 'Rigth'"), "{err}");
     }
@@ -338,8 +344,11 @@ mod tests {
     fn the_start_state_follows_the_keys() {
         let start = Start {
             variant: 1,
-            keys: ["q", "c", "Control_L", "Control_L", "1", "x", "Right", "L"]
-                .map(|name| Key::from_keysym(name).unwrap())
+            steps: ["q", "c", "Control_L", "Control_L", "1", "x", "Right", "L"]
+                .map(|name| Step::Key {
+                    key: Key::from_keysym(name).unwrap(),
+                    count: 1,
+                })
                 .to_vec(),
         };
         let app = initial_state((640, 480), &start);
@@ -355,9 +364,51 @@ mod tests {
     }
 
     #[test]
+    fn scripts_and_keys_play_in_order() {
+        let dir = std::env::temp_dir().join(format!("dgraphx-main-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "key 1 # variant 1\ndrag 1 0 0 10 0 1\nshot here\n").unwrap();
+        let file = file.to_str().unwrap();
+        let parsed = parse_args(&args(&["--keys", "t", "--script", file, "--keys", "x"]));
+        let Ok(Cli::Window { start, .. }) = parsed else {
+            panic!("window")
+        };
+        let mut expected = vec![Step::Key {
+            key: Key::Char('t'),
+            count: 1,
+        }];
+        expected.extend(script::parse("key 1\ndrag 1 0 0 10 0 1\nshot here").unwrap());
+        expected.push(Step::Key {
+            key: Key::Char('x'),
+            count: 1,
+        });
+        assert_eq!(start.steps, expected);
+        let app = initial_state((800, 700), &start);
+        assert_eq!(app.camera_mode, dgx_app::state::CameraMode::Trackball);
+        assert_ne!(
+            app.camera.rotation(),
+            dgx_math::Camera::initial().rotation()
+        );
+
+        std::fs::write(dir.join("bad.txt"), "key 1\nscroll sideways\n").unwrap();
+        let bad = dir.join("bad.txt");
+        let err = parse_args(&args(&["--script", bad.to_str().unwrap()])).unwrap_err();
+        assert!(
+            err.ends_with("bad.txt: line 2: scroll goes up or down, not 'sideways'"),
+            "{err}"
+        );
+        let missing = dir.join("missing.txt");
+        let err = parse_args(&args(&["--script", missing.to_str().unwrap()])).unwrap_err();
+        assert!(err.starts_with("cannot read "), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn rejects_bad_input() {
         assert!(parse_args(&args(&["--dump"])).is_err());
         assert!(parse_args(&args(&["--keys"])).is_err());
+        assert!(parse_args(&args(&["--script"])).is_err());
         assert!(parse_args(&args(&["--frobnicate"])).is_err());
         assert!(parse_args(&args(&["--dump", "a.ppm", "--variant", "8"])).is_err());
         for size in ["64", "0x10", "10x", "x10", "-1x5", "99999x10"] {

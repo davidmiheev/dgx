@@ -10,15 +10,21 @@
 #   3. keys reach the app: `2` shows variant 2 (blank for now), `1` variant 1;
 #   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
 #      distances), the window shows exactly `--dump --keys` with the same keys;
-#   5. idle, it uses no CPU;
-#   6. `q` quits with status 0;
-#   7. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
+#   5. the mouse, each against `--dump --script` with the same drags: a
+#      left-drag turns the view as a turntable;
+#   6. after `t`, a left-drag turns it as a trackball (the dumps of the two
+#      modes differ);
+#   7. a right-drag and wheel clicks change the camera distance;
+#   8. idle, it uses no CPU;
+#   9. `q` quits with status 0;
+#  10. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
 #      `--dump --size 400x350 --scale 2`;
-#   8. without a display it exits with status 1 and says why;
-#   9. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  11. and a drag there turns the view by its logical pixels;
+#  12. without a display it exits with status 1 and says why;
+#  13. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
-# winit. Keys go through XTEST to the focused window: winit ignores the
-# synthetic events of `xdotool key --window`.
+# winit. Keys and the mouse go through XTEST (keys to the focused window):
+# winit ignores the synthetic events of `xdotool key --window`.
 set -uo pipefail
 bin=${1:-target/debug/dgraphx}
 tmp=$(mktemp -d)
@@ -68,10 +74,27 @@ key() {
     xdotool key --delay 20 "$@"
 }
 
+# drag <button> <x> <y> <dx> <dy>: press at (x, y) in the window (physical
+# pixels), move by (dx, dy) in one motion, release.
+drag() {
+    xdotool mousemove --window "$wid" --sync "$2" "$3"
+    xdotool mousedown "$1"
+    xdotool mousemove --window "$wid" --sync $(($2 + $4)) $(($3 + $5))
+    xdotool mouseup "$1"
+}
+
 dump() {
     local out=$1
     shift
     "$bin" --dump "$out" "$@" || { echo "dump failed: $*"; exit 1; }
+}
+
+# distinct <name> <a.png> <b.png>: the two dumps differ, so a check telling
+# them apart means something.
+distinct() {
+    if compare -metric AE "$2" "$3" null: > /dev/null 2>&1; then
+        fail "$1: the dumps are the same"
+    fi
 }
 
 dump "$tmp/v1.png" --variant 1
@@ -82,6 +105,24 @@ dump "$tmp/v1-hidpi.png" --variant 1 --size 400x350 --scale 2
 # `1` places the camera again, before the rest.
 keys="c Control_L Control_L 1 x Right Right y Left Left Left Return P G L f Up Up s Down plus Tab"
 dump "$tmp/v1-keys.png" --variant 1 --size 640x480 --keys "$keys"
+# The mouse, after the keys.
+echo "drag 1 300 200 60 -24 1" > "$tmp/turn.txt"
+echo "drag 1 300 200 -40 30 1" > "$tmp/turn-again.txt"
+printf 'key t\n%s\n' "$(cat "$tmp/turn-again.txt")" > "$tmp/trackball.txt"
+# One xdotool click is two wheel clicks: see the check.
+printf 'drag 3 300 200 0 25 1\nscroll up 2\n' > "$tmp/distance.txt"
+mouse=(--variant 1 --size 640x480 --keys "$keys" --script "$tmp/turn.txt")
+dump "$tmp/turn.png" "${mouse[@]}"
+dump "$tmp/turntable.png" "${mouse[@]}" --script "$tmp/turn-again.txt"
+mouse+=(--script "$tmp/trackball.txt")
+dump "$tmp/trackball.png" "${mouse[@]}"
+dump "$tmp/distance.png" "${mouse[@]}" --script "$tmp/distance.txt"
+distinct drag "$tmp/v1-keys.png" "$tmp/turn.png"
+distinct trackball "$tmp/turntable.png" "$tmp/trackball.png"
+distinct distance "$tmp/trackball.png" "$tmp/distance.png"
+# At scale 2: logical (100, 100) is physical (200, 200).
+echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
+dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
 
 start --variant 1
 shows variant-1 "$tmp/v1.png"
@@ -94,6 +135,17 @@ shows key-1 "$tmp/v1-small.png"
 # shellcheck disable=SC2086 # one word per key
 key $keys
 shows keymap "$tmp/v1-keys.png"
+drag 1 300 200 60 -24
+shows drag "$tmp/turn.png"
+key t
+drag 1 300 200 -40 30
+shows trackball "$tmp/trackball.png"
+drag 3 300 200 0 25
+# winit 0.30 makes a wheel event of both the press and the release of wheel
+# button 4 when the device has no smooth-scroll valuators, as XTEST has not;
+# wheels that have them (libinput) give one event a click.
+xdotool click 4
+shows distance "$tmp/distance.png"
 
 ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
 t0=$(ticks)
@@ -119,6 +171,8 @@ pid=
 
 WINIT_X11_SCALE_FACTOR=2 start --variant 1 --size 400x350
 shows scale-2 "$tmp/v1-hidpi.png"
+drag 1 200 200 120 -48
+shows drag-scale-2 "$tmp/turn-hidpi.png"
 key q
 wait "$pid"
 pid=
