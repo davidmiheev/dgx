@@ -4,7 +4,9 @@
 //! Frames are rendered at the window's physical size, with the scene scaled
 //! by the display's scale factor, so it keeps its logical size and stays sharp
 //! on HiDPI screens. Keys go through [`keymap::command`], and the mouse
-//! through [`Mouse`] in logical pixels, to [`state::update`].
+//! through [`Mouse`] in logical pixels, to [`state::update`]. While the
+//! expression editor is open, a key gives the characters it types, as the
+//! platform composes them (Shift, AltGr, dead keys), rather than the key.
 //!
 //! The loop (step 3.5) applies every queued event, then asks the [`Pacer`]
 //! what to draw: a coarse frame while the user interacts, a full one after,
@@ -146,6 +148,11 @@ pub fn keymap_key(key: &Key) -> Option<keymap::Key> {
             NamedKey::Backspace => K::Backspace,
             NamedKey::Tab => K::Tab,
             NamedKey::Control => K::Control,
+            NamedKey::Escape => K::Escape,
+            NamedKey::Home => K::Home,
+            NamedKey::End => K::End,
+            NamedKey::Delete => K::Delete,
+            NamedKey::Space => K::Char(' '),
             NamedKey::F1 => K::F(1),
             NamedKey::F2 => K::F(2),
             NamedKey::F3 => K::F(3),
@@ -162,6 +169,21 @@ pub fn keymap_key(key: &Key) -> Option<keymap::Key> {
         },
         _ => return None,
     })
+}
+
+/// The keymap's keys for a key press while the editor is open: the printable
+/// ASCII characters it types (`text`), or the editing key it is. With Ctrl
+/// a letter types a control character, which is dropped.
+pub fn typed_keys(key: &Key, text: Option<&str>) -> Vec<keymap::Key> {
+    match key {
+        Key::Character(_) | Key::Dead(_) | Key::Named(NamedKey::Space) => text
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| (' '..='~').contains(c))
+            .map(keymap::Key::Char)
+            .collect(),
+        _ => keymap_key(key).into_iter().collect(),
+    }
 }
 
 /// The mouse map's button for a winit button, if it has one.
@@ -332,6 +354,7 @@ impl Shell {
     fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command, input: bool) {
         match state::update(&mut self.state, command) {
             Redraw::None => {}
+            Redraw::Overlay => self.pacer.changed(false, Instant::now()),
             Redraw::Frame | Redraw::Geometry => self.pacer.changed(input, Instant::now()),
             Redraw::Quit => event_loop.exit(),
         }
@@ -376,6 +399,7 @@ impl ApplicationHandler for Shell {
                 event:
                     KeyEvent {
                         logical_key,
+                        text,
                         state: ElementState::Pressed,
                         repeat,
                         ..
@@ -384,16 +408,21 @@ impl ApplicationHandler for Shell {
             } => {
                 // Any key counts as input, as in C.
                 self.pacer.input(Instant::now());
-                let Some(key) = keymap_key(&logical_key) else {
-                    return;
+                let keys = if self.state.editor.is_some() {
+                    typed_keys(&logical_key, text.as_deref())
+                } else {
+                    keymap_key(&logical_key).into_iter().collect()
                 };
-                // Held keys repeat, as in C, except Ctrl: X does not repeat
-                // modifiers, so in C holding Ctrl switched 2D/3D once.
-                if repeat && key == keymap::Key::Control {
-                    return;
-                }
-                if let Some(command) = keymap::command(&self.state, key) {
-                    self.apply(event_loop, command, true);
+                for key in keys {
+                    // Held keys repeat, as in C, except Ctrl: X does not
+                    // repeat modifiers, so in C holding Ctrl switched 2D/3D
+                    // once.
+                    if repeat && key == keymap::Key::Control {
+                        continue;
+                    }
+                    if let Some(command) = keymap::command(&self.state, key) {
+                        self.apply(event_loop, command, true);
+                    }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -481,12 +510,45 @@ mod tests {
             (Key::Named(NamedKey::Enter), Some(K::Enter)),
             (Key::Named(NamedKey::Control), Some(K::Control)),
             (Key::Named(NamedKey::F7), Some(K::F(7))),
-            (Key::Named(NamedKey::Escape), None),
+            (Key::Named(NamedKey::Escape), Some(K::Escape)),
+            (Key::Named(NamedKey::Space), Some(K::Char(' '))),
             (Key::Named(NamedKey::Shift), None),
             (key("ab"), None),
         ];
         for (winit, expected) in table {
             assert_eq!(keymap_key(&winit), expected, "{winit:?}");
+        }
+    }
+
+    #[test]
+    fn the_editor_gets_what_a_key_types() {
+        use keymap::Key as K;
+        use winit::keyboard::NativeKey;
+        let dead = Key::Dead(Some('^'));
+        let table = [
+            (key("a"), Some("A"), vec![K::Char('A')]),
+            (key("8"), Some("*"), vec![K::Char('*')]),
+            (Key::Named(NamedKey::Space), Some(" "), vec![K::Char(' ')]),
+            // Ctrl+A types a control character.
+            (key("a"), Some("\u{1}"), vec![]),
+            (key("a"), None, vec![]),
+            // A dead key composes with the next.
+            (dead.clone(), None, vec![]),
+            (dead, Some("^"), vec![K::Char('^')]),
+            (key("e"), Some("é"), vec![]),
+            (key("e"), Some("^e"), vec![K::Char('^'), K::Char('e')]),
+            (Key::Named(NamedKey::Enter), Some("\r"), vec![K::Enter]),
+            (Key::Named(NamedKey::Escape), None, vec![K::Escape]),
+            (Key::Named(NamedKey::Home), None, vec![K::Home]),
+            (Key::Named(NamedKey::Shift), None, vec![]),
+            (
+                Key::Unidentified(NativeKey::Unidentified),
+                Some("x"),
+                vec![],
+            ),
+        ];
+        for (winit, text, expected) in table {
+            assert_eq!(typed_keys(&winit, text), expected, "{winit:?} {text:?}");
         }
     }
 

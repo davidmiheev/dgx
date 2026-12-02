@@ -21,13 +21,17 @@
 #      then a full frame 40 ms after the last coarse one; the window ends up
 #      showing exactly the dump;
 #   9. after `R`, the same flood gets full frames only;
-#  10. idle, it uses no CPU;
-#  11. `q` quits with status 0;
-#  12. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
+#  10. the expression editor: `i`, clearing the field and typing an
+#      expression with a parenthesis missing shows the error marked and the
+#      surface unchanged; adding it shows the new surface (the keys typed, `s`
+#      and `c` among them, act on nothing else);
+#  11. idle, it uses no CPU;
+#  12. `q` quits with status 0;
+#  13. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
 #      `--dump --size 400x350 --scale 2`: the title screen, then variant 1;
-#  13. and a drag there turns the view by its logical pixels;
-#  14. without a display it exits with status 1 and says why;
-#  15. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  14. and a drag there turns the view by its logical pixels;
+#  15. without a display it exits with status 1 and says why;
+#  16. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys and the mouse go through XTEST (keys to the focused window):
 # winit ignores the synthetic events of `xdotool key --window`.
@@ -167,6 +171,14 @@ distinct drag "$tmp/v1-keys.png" "$tmp/turn.png"
 distinct trackball "$tmp/turntable.png" "$tmp/trackball.png"
 distinct distance "$tmp/trackball.png" "$tmp/distance.png"
 distinct flood "$tmp/distance.png" "$tmp/flood.png"
+# The editor, where the flood back up ends: replace u, first without the
+# closing parenthesis.
+printf 'key i\nkey BackSpace 60\ntype sin(x)*cos(y\nkey Return\n' > "$tmp/edit.txt"
+dump "$tmp/edit-error.png" "${mouse[@]}" --script "$tmp/edit.txt"
+printf 'type )\nkey Return\n' > "$tmp/edit-fix.txt"
+dump "$tmp/edit-fixed.png" "${mouse[@]}" --script "$tmp/edit.txt" --script "$tmp/edit-fix.txt"
+distinct editor "$tmp/distance.png" "$tmp/edit-error.png"
+distinct "editor fixed" "$tmp/edit-error.png" "$tmp/edit-fixed.png"
 # At scale 2: logical (100, 100) is physical (200, 200).
 echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
@@ -209,6 +221,14 @@ lines=$(wc -l < "$tmp/log")
 flood 4
 shows flood-back "$tmp/distance.png"
 paced "pacing after R" "$lines" full
+key i
+xdotool key --delay 5 --repeat 60 BackSpace
+xdotool type --delay 20 'sin(x)*cos(y'
+key Return
+shows editor-error "$tmp/edit-error.png"
+xdotool type --delay 20 ')'
+key Return
+shows editor "$tmp/edit-fixed.png"
 
 ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
 t0=$(ticks)

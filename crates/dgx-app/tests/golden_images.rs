@@ -1,18 +1,21 @@
 //! Whole frames against C's window images (`tests/golden/images/`): the app
 //! state is set from each scene's dump (mode, camera, toggles, light), the
 //! [`Renderer`] draws it, and the image must be C's, pixel for pixel: the
-//! title screens of both modes, and every 3D variant 1 scene, the axis
-//! labels included.
+//! title screens of both modes, but for their line on `i` (the expression
+//! editor is in the window, C's in the terminal), and every 3D variant 1
+//! scene, the axis labels included.
 //!
 //! The images are not committed; `scripts/sync-goldens.sh` makes them.
 //! Without them the test only says so.
 
 use dgx_app::Renderer;
 use dgx_app::state::{AppState, Mode};
-use dgx_golden::image::{self, Image, Tolerance};
+use dgx_app::title::EDIT_BASELINE;
+use dgx_golden::image::{self, Image, Rect, Tolerance};
 use dgx_math::{Camera, DMat3, DVec3};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
+use dgx_render::text::{ASCENT, HEIGHT};
 
 /// The app state of a scene, from its numeric dump.
 fn state(scene: &str) -> AppState {
@@ -102,7 +105,17 @@ fn frames_match_c_images() {
             height: expected.height,
             pixels: canvas.color().to_vec(),
         };
-        let c = image::compare(&ours, &expected, &[], exact);
+        // The title's line on `i`, from its start to the right edge.
+        let masks = match state.variant {
+            0 => vec![Rect {
+                x: 100,
+                y: EDIT_BASELINE as usize - ASCENT,
+                w: expected.width - 100,
+                h: HEIGHT,
+            }],
+            _ => vec![],
+        };
+        let c = image::compare(&ours, &expected, &masks, exact);
         if c.differing != 0 {
             report.push(format!(
                 "{scene}: {} of {} pixels differ, by up to {}, in {:?}",

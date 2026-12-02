@@ -7,8 +7,7 @@
 //! the view with C's trackball (`t`; the port starts with a turntable,
 //! decision 0003). At each scene, the state must match C's dump:
 //!
-//! - every `state.*` value the port has (`state.max_iter` comes with the
-//!   expression editor, step 3.8), exactly;
+//! - every `state.*` value the port has, exactly;
 //! - the 2D view, `view.*`, bit for bit, in both modes;
 //! - in 3D, the camera rotation, to 1e-9 (C's degree constant is truncated;
 //!   see `dgx-math/tests/golden_camera.rs`), and the camera distances and
@@ -109,6 +108,7 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
         ("state.phong", flag(state.flags.phong)),
         ("state.grid", flag(state.flags.grid)),
         ("state.refine", flag(state.flags.refine)),
+        ("state.max_iter", state.max_iter as f64),
     ];
     for (name, actual) in values {
         diff.exact(name, actual, scalar(name));

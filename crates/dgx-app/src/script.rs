@@ -8,6 +8,9 @@
 //!   at `(x, y)` (logical pixels), move to `(x + dx i / steps, y + dy i /
 //!   steps)` for `i` in `1..=steps` (dividing as C's integers do), release;
 //! - `scroll up|down [count]`: wheel clicks;
+//! - `type <text>`: type the text, a key per character, into the expression
+//!   editor (not in C, whose editor is in the terminal). The text is the rest
+//!   of the line after one space, up to a `#`, without trailing spaces;
 //! - `shot|coarse|raster <name>`: in C, dump the scene; here a mark that
 //!   `tests/golden_state.rs` compares at, and playing skips.
 //!
@@ -37,6 +40,8 @@ pub enum Step {
     /// `count` wheel clicks, up (away from the user) or down.
     #[allow(missing_docs)]
     Scroll { up: bool, count: u32 },
+    /// Type each character of the text.
+    Type(String),
     /// A scene to look at.
     Shot(String),
 }
@@ -62,12 +67,12 @@ impl std::error::Error for Error {}
 pub fn parse(text: &str) -> Result<Vec<Step>, Error> {
     let mut steps = Vec::new();
     for (i, line) in text.lines().enumerate() {
-        let words: Vec<&str> = line
-            .split('#')
-            .next()
-            .unwrap_or("")
-            .split_whitespace()
-            .collect();
+        let line = line.split('#').next().unwrap_or("");
+        if let Some(typed) = line.trim_start().strip_prefix("type ") {
+            steps.push(Step::Type(typed.trim_end().to_owned()));
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
         let fail = |message: String| Error {
             line: i + 1,
             message,
@@ -175,6 +180,12 @@ pub fn play(state: &mut AppState, step: &Step) {
                 apply(state, command);
             }
         }
+        Step::Type(ref text) => {
+            for c in text.chars() {
+                let command = keymap::command(state, Key::Char(c));
+                apply(state, command);
+            }
+        }
         Step::Shot(_) => {}
     }
 }
@@ -187,7 +198,7 @@ mod tests {
     #[test]
     fn parses_c_scripts() {
         let text = "# a scene\n\nkey 1\nkey Right 30  # turn\ndrag 1 400 350 60 -24 3\n\
-                    scroll up 3\nscroll down\nshot 3d-1\ncoarse a\n";
+                    scroll up 3\nscroll down\nshot 3d-1\ncoarse a\n  type  x * y  # u\n";
         let steps = parse(text).unwrap();
         let expected = [
             Step::Key {
@@ -211,6 +222,7 @@ mod tests {
             },
             Step::Shot("3d-1".into()),
             Step::Shot("a".into()),
+            Step::Type(" x * y".into()),
         ];
         assert_eq!(steps, expected);
     }
@@ -283,6 +295,16 @@ mod tests {
         assert!(turned.camera.roll().abs() < 1e-12, "a turntable drag");
         let trackball = played("key 1\nkey t\ndrag 1 400 350 60 -24 3\n");
         assert!(trackball.camera.roll().abs() > 1e-3, "a trackball drag");
+    }
+
+    #[test]
+    fn types_into_the_editor() {
+        let state = played("key 1\nkey i\nkey BackSpace 100\ntype x*y + 1\nkey Return\n");
+        assert_eq!(state.exprs.source(dgx_expr::Slot::U), "x*y + 1");
+        assert_eq!(state.editor, None);
+        // Not open: the characters are keys.
+        let state = played("type 2c\n");
+        assert_eq!(state.variant, 2);
     }
 
     #[test]

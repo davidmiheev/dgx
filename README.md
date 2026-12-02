@@ -14,9 +14,9 @@ machines.
 
 ## Status
 
-Phase 3. The window opens on the title screen, shows 3D variant 1 and takes
-the C version's keys and mouse ([below](#keys)). The other variants and the
-expression editor come next ([`docs/STEPS.md`](docs/STEPS.md)).
+Phase 3. The window opens on the title screen, shows 3D variant 1, takes
+the C version's keys and mouse ([below](#keys)) and edits the expressions in
+the window. The other variants come next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -80,8 +80,9 @@ xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgr
 
 ## Keys
 
-As in the C version, plus `t`. `--keys` presses keys before the first frame, by their
-X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`, `x`).
+As in the C version, plus `t`, with `i` editing in the window. `--keys` presses keys before
+the first frame, by their X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`,
+`x`).
 
 | Key | 3D | 2D |
 |---|---|---|
@@ -97,7 +98,13 @@ X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`, `x`).
 | `n` `b`, `8` `9`, `x` | | more/fewer nodes, uniform/Chebyshev nodes, grid lines (`y`/`z` hide them) |
 | `Backspace`, `Tab`, `+` `-` | hide the plot, next coefficient, solver grid size | the same; `Tab` picks the equation of variant 5 |
 
-`i` (edit an expression) comes with the in-window editor.
+`i` opens the expression editor, a field at the bottom of the window, on the expression the
+screen shows (`u(x, y)` for the surface, `f(x)` in 2D). While it is open, keys type into it:
+`←` `→`, `Home` `End`, `Backspace` `Delete` edit, `↑` `↓` go through the other expressions
+(`f`, `u`, `v`, `w`, `cx`, `cy`, `cz`, `px`, `py`, `pz`) and `iters`, the solvers' sweep cap.
+`Enter` applies the text; if it does not compile, the field stays open with the error marked,
+and the plot keeps the previous expression. `Esc` closes the field and changes nothing. The C
+version asks in the terminal instead.
 
 ## Mouse
 
@@ -121,6 +128,7 @@ key 1                     # a key, by its X keysym name, with an optional count
 key Right 30
 drag 1 400 350 60 -24 3   # button 1-3, press at (400, 350), move by (60, -24) in 3 steps
 scroll up 3               # wheel clicks, up or down
+type x*y + 1              # characters, into the expression editor (not in C)
 ```
 
 ## Licence
