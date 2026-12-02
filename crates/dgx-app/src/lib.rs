@@ -20,7 +20,9 @@ pub mod window;
 
 use dgx_expr::Slot;
 use dgx_plot::overlay::AXIS_LABELS;
-use dgx_plot::{Eye, Projector, Quality, Style, Surface, Tube, tube};
+use dgx_plot::{
+    Eye, ParametricSurface, Projector, Quality, Style, Surface, Tube, parametric, tube,
+};
 use dgx_render::palette::{self, Spec, named};
 use dgx_render::{Canvas, DrawList, PALETTE_LEN, Projection, Rgb, Shading, Viewport};
 use state::{AppState, Mode};
@@ -55,6 +57,7 @@ pub struct Renderer {
     palette: palette::Cache,
     surface: Option<(u64, Surface)>,
     tube: Option<(u64, Tube)>,
+    parametric: Option<(u64, ParametricSurface)>,
 }
 
 impl Renderer {
@@ -67,7 +70,7 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: the title screens (variant 0) and 3D variants 1 and 2.
+    /// Drawn so far: the title screens (variant 0) and 3D variants 1 to 3.
     /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
     /// The expression editor, while open, goes over the bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
@@ -75,6 +78,7 @@ impl Renderer {
             (mode, 0) => title::draw(mode, scale, canvas),
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             (Mode::ThreeD, 2) if state.flags.plot => self.tube(state, quality, scale, canvas),
+            (Mode::ThreeD, 3) if state.flags.plot => self.parametric(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
         }
         if let Some(editor) = &state.editor {
@@ -136,6 +140,38 @@ impl Renderer {
         let palette = self.palette.get(&spec);
         frame(state, palette, scale, canvas, |eye, projector| {
             tube.draw(&style, eye, palette, projector);
+        });
+    }
+
+    /// 3D variant 3: the surface `(px, py, pz)(t, s)` over `[-π, π]²`
+    /// (`ParametricGraph3D(parfun, RED, BLUE, -PI, PI, -PI, PI, ...)`).
+    fn parametric(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        let epoch = state.epoch;
+        if self.parametric.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            let f = [Slot::Px, Slot::Py, Slot::Pz].map(|slot| state.exprs.get(slot));
+            let range = parametric::RANGE;
+            let surface = ParametricSurface::sample(|k, t, s| f[k].eval(&[t, s]), range, range);
+            self.parametric = Some((epoch, surface));
+        }
+        let Some((_, surface)) = &self.parametric else {
+            unreachable!("sampled above")
+        };
+        // SetShadingColor(MAGENTA), then pallette(RED, BLUE, key_8, 64).
+        let spec = Spec {
+            mode: if state.flags.lit {
+                palette::Mode::Lit
+            } else {
+                palette::Mode::Ramp
+            },
+            first: named::RED,
+            second: named::BLUE,
+            shading: named::MAGENTA,
+            rows: 64,
+        };
+        let style = style(state, quality);
+        let palette = self.palette.get(&spec);
+        frame(state, palette, scale, canvas, |eye, projector| {
+            surface.draw(&style, eye, palette, projector);
         });
     }
 }
