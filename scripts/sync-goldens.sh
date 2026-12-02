@@ -4,8 +4,8 @@
 #   scripts/sync-goldens.sh <path-to-DGraphX> [--allow-dirty]
 #
 # Builds DGraphX, runs its headless dump (DGRAPHX_DUMP) under Xvfb, replaces
-# tests/golden/{numeric,images,fb,scenes.txt} and records the commit in
-# tests/golden/SOURCE. Needs make, a C compiler, the X11 headers and xvfb-run
+# tests/golden/{numeric,images,fb,scenes.txt}, copies the data.txt the dump
+# read and records the commit in tests/golden/SOURCE. Needs make, a C compiler, the X11 headers and xvfb-run
 # (Debian/Ubuntu: build-essential libx11-dev xvfb xfonts-base).
 #
 # Images and rasterizer dumps (fb/) are not committed (see .gitignore); run
@@ -47,8 +47,10 @@ trap 'rm -rf "$tmp"' EXIT
 # Run from the checkout: the dump reads dump-scenes.txt and data.txt from there.
 (cd "$src" && xvfb-run -a -s "-screen 0 1024x768x24" env DGRAPHX_DUMP="$tmp/out" ./DGraphX)
 
-rm -rf "$dest/numeric" "$dest/images" "$dest/fb" "$dest/scenes.txt"
+rm -rf "$dest/numeric" "$dest/images" "$dest/fb" "$dest/scenes.txt" "$dest/data.txt"
 mkdir -p "$dest"
 cp -R "$tmp/out/numeric" "$tmp/out/images" "$tmp/out/fb" "$tmp/out/scenes.txt" "$dest/"
+# The polyhedron of 3D variant 4: the port reads it for the same scenes.
+cp "$src/data.txt" "$dest/data.txt"
 echo "$commit" > "$dest/SOURCE"
 echo "tests/golden updated from DGraphX $commit"

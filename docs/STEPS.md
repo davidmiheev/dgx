@@ -340,9 +340,34 @@ out the exact arithmetic.
   (`dgx-plot/tests/golden_parametric.rs`), the six frames match C's window
   images, labels included, and the camera distances match C's at every
   variant-3 scene. The smoke script checks `3` shows the surface.
-- [ ] **4.3 Variant 4:** polyhedron from `data.txt` (at most 100 faces and 10
+- [x] **4.3 Variant 4:** polyhedron from `data.txt` (at most 100 faces and 10
   vertices per face); parse errors as `Result`, a bad file returns to the title
-  screen with a message.
+  screen with a message. `dgx-plot::polytope`: `parse` reads the faces (a
+  count, then per face a vertex count and its coordinates; what follows is
+  ignored, as in C) and says what it expected, where, and what it found;
+  `Polytope::new` merges equal corners, orients each face's normal away from
+  the centre of the corners and gives each corner the normalized sum of its
+  faces' normals; `draw` emits the faces turned to the eye as fans, and the
+  floor grid 0.4 under the lowest corner. Always lit, in C's red-blue palette
+  shaded blue, per pixel or flat (`P`); `L` and `Enter` do not apply (no
+  axes, no labels), and the camera is always placed at C's `(5, 2)`. The app
+  reads the file, `data.txt` in the working directory or `--data <file>`,
+  when variant 4 is shown after what makes C read it again (C's `key_11`:
+  start-up, selecting variants 4 to 7, `+`, `-`, `Tab`, a new `iters`). A
+  missing or bad file returns to the title screen, which says why in a bar
+  at the bottom (stderr too); selecting a variant or the mode clears it. Not
+  kept from C: `fscanf` reading `1.5` where a vertex count is due as `1` and
+  then `.5`, and coordinates of `inf` or `nan` (refused here); and an empty
+  polyhedron (`0`) draws nothing, where C draws a stray floor grid from stale
+  bounds. Goldens: C's dump script gained `3d-4-coarse`, `3d-4-flat` and
+  `3d-4-height-axes` (with `L` and `Enter`, which change nothing), and the
+  `data.txt` it read is committed (`tests/golden/data.txt`); the three raster
+  scenes' geometry matches C's `.geom` bit for bit and renders C's colour and
+  depth buffers bit for bit (`dgx-plot/tests/golden_polytope.rs`), the four
+  frames match C's window images, and the camera distances match C's at every
+  variant-4 scene. The smoke script checks `4` shows the polyhedron of
+  `--data`, and that `4` again, with the file made bad, shows the title
+  screen with the message.
 - [ ] **4.4 Variants 5-7:** solver grids with grid size, error, iteration count
   and time labels; `+`/`-` grid size (10..100); `Tab`.
 - [ ] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and

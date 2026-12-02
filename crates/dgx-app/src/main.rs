@@ -4,9 +4,11 @@
 //! mode instead of the title screen, `--keys` presses keys first (X keysym
 //! names, as in C's scene scripts and `xdotool`: `--keys "x Right Right L"`),
 //! and `--script <file>` plays a scene script first (keys, drags and wheel
-//! clicks; see `dgx_app::script`), in the order given. `dgraphx --dump
-//! frame.png` (or `.ppm`) renders the same frame headless instead. Without a
-//! display, the window fails with exit status 1.
+//! clicks; see `dgx_app::script`), in the order given. `--data <file>` reads
+//! the polyhedron of 3D variant 4 from `file` instead of `data.txt` in the
+//! working directory. `dgraphx --dump frame.png` (or `.ppm`) renders the same
+//! frame headless instead. Without a display, the window fails with exit
+//! status 1.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -20,8 +22,8 @@ use dgx_app::state::{self, AppState, Command};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
-const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>]
-       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--scale <factor>]";
+const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--data <file>]
+       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--data <file>] [--scale <factor>]";
 
 /// The C version's window size, and the frame size of the benchmarks in the
 /// migration plan.
@@ -47,11 +49,13 @@ enum Cli {
 }
 
 /// Where the app starts: on `variant` of 3D mode (0: the title screen), then
-/// after `steps` (keys, drags, wheel clicks).
+/// after `steps` (keys, drags, wheel clicks), with the polyhedron's file
+/// `data` if given.
 #[derive(Debug, Default, PartialEq)]
 struct Start {
     variant: u8,
     steps: Vec<Step>,
+    data: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -82,9 +86,13 @@ fn main() -> ExitCode {
 }
 
 /// The start-up state of a window of `size` logical pixels. A `q` among the
-/// keys does nothing.
+/// keys does nothing. Why the polyhedron is not shown, if it is not, goes to
+/// stderr.
 fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     let mut app = AppState::default();
+    if let Some(data) = &start.data {
+        app.data_path = data.clone();
+    }
     let resize = Command::Resize {
         width: width as f64,
         height: height as f64,
@@ -95,6 +103,9 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     }
     for step in &start.steps {
         script::play(&mut app, step);
+    }
+    if let Some(notice) = &app.notice {
+        eprintln!("dgraphx: {notice}");
     }
     app
 }
@@ -203,6 +214,10 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
                 let steps = script::parse(&text).map_err(|e| format!("{value}: {e}"))?;
                 start.steps.extend(steps);
             }
+            "--data" => {
+                let value = args.next().ok_or("--data needs a file name")?;
+                start.data = Some(PathBuf::from(value));
+            }
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
@@ -248,7 +263,7 @@ mod tests {
     fn variant(variant: u8) -> Start {
         Start {
             variant,
-            steps: vec![],
+            ..Start::default()
         }
     }
 
@@ -341,6 +356,31 @@ mod tests {
     }
 
     #[test]
+    fn the_polyhedron_can_come_from_another_file() {
+        let Ok(Cli::Window { start, .. }) =
+            parse_args(&args(&["--data", "cube.txt", "--variant", "4"]))
+        else {
+            panic!("window")
+        };
+        assert_eq!(start.data, Some(PathBuf::from("cube.txt")));
+        assert!(parse_args(&args(&["--data"])).is_err());
+        let golden = Start {
+            variant: 4,
+            data: Some(dgx_golden::dir().join("data.txt")),
+            ..Start::default()
+        };
+        let app = initial_state((800, 700), &golden);
+        assert_eq!((app.variant, app.faces.len()), (4, 12));
+        let missing = Start {
+            data: Some(std::env::temp_dir().join("dgraphx-no-such-data.txt")),
+            ..golden
+        };
+        let app = initial_state((800, 700), &missing);
+        assert_eq!(app.variant, 0);
+        assert!(app.notice.unwrap().ends_with("not found"));
+    }
+
+    #[test]
     fn the_start_state_follows_the_keys() {
         let start = Start {
             variant: 1,
@@ -350,6 +390,7 @@ mod tests {
                     count: 1,
                 })
                 .to_vec(),
+            data: None,
         };
         let app = initial_state((640, 480), &start);
         assert_eq!(app.plane.size(), (640.0, 480.0));

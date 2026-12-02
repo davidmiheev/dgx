@@ -21,7 +21,7 @@ pub mod window;
 use dgx_expr::Slot;
 use dgx_plot::overlay::AXIS_LABELS;
 use dgx_plot::{
-    Eye, ParametricSurface, Projector, Quality, Style, Surface, Tube, parametric, tube,
+    Eye, ParametricSurface, Polytope, Projector, Quality, Style, Surface, Tube, parametric, tube,
 };
 use dgx_render::palette::{self, Spec, named};
 use dgx_render::{Canvas, DrawList, PALETTE_LEN, Projection, Rgb, Shading, Viewport};
@@ -58,6 +58,7 @@ pub struct Renderer {
     surface: Option<(u64, Surface)>,
     tube: Option<(u64, Tube)>,
     parametric: Option<(u64, ParametricSurface)>,
+    polytope: Option<(u64, Polytope)>,
 }
 
 impl Renderer {
@@ -70,15 +71,22 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: the title screens (variant 0) and 3D variants 1 to 3.
+    /// Drawn so far: the title screens (variant 0), with the
+    /// [`notice`](AppState::notice) if any, and 3D variants 1 to 4.
     /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
     /// The expression editor, while open, goes over the bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
-            (mode, 0) => title::draw(mode, scale, canvas),
+            (mode, 0) => {
+                title::draw(mode, scale, canvas);
+                if let Some(notice) = &state.notice {
+                    title::draw_notice(notice, scale, canvas);
+                }
+            }
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             (Mode::ThreeD, 2) if state.flags.plot => self.tube(state, quality, scale, canvas),
             (Mode::ThreeD, 3) if state.flags.plot => self.parametric(state, quality, scale, canvas),
+            (Mode::ThreeD, 4) if state.flags.plot => self.polytope(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
         }
         if let Some(editor) = &state.editor {
@@ -111,9 +119,16 @@ impl Renderer {
         };
         let style = style(state, quality);
         let palette = self.palette.get(&spec);
-        frame(state, palette, scale, canvas, |eye, projector| {
-            surface.draw(&style, eye, palette, projector);
-        });
+        frame(
+            state,
+            palette,
+            scale,
+            canvas,
+            state.flags.axes,
+            |eye, projector| {
+                surface.draw(&style, eye, palette, projector);
+            },
+        );
     }
 
     /// 3D variant 2: a tube along `(cx, cy, cz)(t)`, `t` in `[0, 10π]`
@@ -138,9 +153,16 @@ impl Renderer {
         };
         let style = style(state, quality);
         let palette = self.palette.get(&spec);
-        frame(state, palette, scale, canvas, |eye, projector| {
-            tube.draw(&style, eye, palette, projector);
-        });
+        frame(
+            state,
+            palette,
+            scale,
+            canvas,
+            state.flags.axes,
+            |eye, projector| {
+                tube.draw(&style, eye, palette, projector);
+            },
+        );
     }
 
     /// 3D variant 3: the surface `(px, py, pz)(t, s)` over `[-π, π]²`
@@ -170,8 +192,41 @@ impl Renderer {
         };
         let style = style(state, quality);
         let palette = self.palette.get(&spec);
-        frame(state, palette, scale, canvas, |eye, projector| {
-            surface.draw(&style, eye, palette, projector);
+        frame(
+            state,
+            palette,
+            scale,
+            canvas,
+            state.flags.axes,
+            |eye, projector| {
+                surface.draw(&style, eye, palette, projector);
+            },
+        );
+    }
+
+    /// 3D variant 4: the polyhedron read from the data file
+    /// (`DrawPolytope(faces, nFaces)`). It has no axes, and `L` does not
+    /// change it.
+    fn polytope(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        let epoch = state.epoch;
+        if self.polytope.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            self.polytope = Some((epoch, Polytope::new(&state.faces)));
+        }
+        let Some((_, polytope)) = &self.polytope else {
+            unreachable!("built above")
+        };
+        // SetShadingColor(BLUE), then pallette(RED, BLUE, 1, 64): always lit.
+        let spec = Spec {
+            mode: palette::Mode::Lit,
+            first: named::RED,
+            second: named::BLUE,
+            shading: named::BLUE,
+            rows: 64,
+        };
+        let style = style(state, quality);
+        let palette = self.palette.get(&spec);
+        frame(state, palette, scale, canvas, false, |eye, projector| {
+            polytope.draw(&style, eye, palette, projector);
         });
     }
 }
@@ -189,12 +244,13 @@ fn style(state: &AppState, quality: Quality) -> Style {
 }
 
 /// Render a 3D frame: what `draw` emits for the current camera, shaded with
-/// `palette`, then the axis labels if the axes are on.
+/// `palette`, then the axis labels if `labels`.
 fn frame(
     state: &AppState,
     palette: &[Rgb; PALETTE_LEN],
     scale: f64,
     canvas: &mut Canvas,
+    labels: bool,
     draw: impl FnOnce(&Eye, &mut Projector),
 ) {
     let eye = Eye::of(&state.camera, state.light_deg);
@@ -211,7 +267,7 @@ fn frame(
         palette: Box::new(*palette),
     };
     dgx_render::render(&list, &shading, canvas);
-    if state.flags.axes {
+    if labels {
         // Over the frame, at the projected point cut to whole pixels, as C
         // stores it in an `XPoint` (`DrawAxisLabels`).
         let text = text_scale(scale);

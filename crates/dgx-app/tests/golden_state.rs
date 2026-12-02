@@ -12,8 +12,11 @@
 //! - in 3D, the camera rotation, to 1e-9 (C's degree constant is truncated;
 //!   see `dgx-math/tests/golden_camera.rs`), and the camera distances and
 //!   centre exactly where the variant's camera placement is ported (the title
-//!   screen and variants 1 to 3). In 2D C keeps the 3D rotation, unused, where the
+//!   screen and variants 1 to 4). In 2D C keeps the 3D rotation, unused, where the
 //!   port resets it; it is not compared.
+//!
+//! The polyhedron of 3D variant 4 is read from the file C's dump read,
+//! `tests/golden/data.txt`.
 
 use dgx_app::script::{self, Step};
 use dgx_app::state::{AppState, ArrowTarget, CameraMode, Mode, Spacing};
@@ -28,6 +31,7 @@ fn every_scene_matches_c() {
     let steps = script::parse(&text).unwrap_or_else(|e| panic!("scenes.txt: {e}"));
     let mut state = AppState {
         camera_mode: CameraMode::Trackball,
+        data_path: dgx_golden::dir().join("data.txt"),
         ..AppState::default()
     };
     let mut errors = Vec::new();
@@ -42,6 +46,7 @@ fn every_scene_matches_c() {
         }
     }
     assert_eq!(scenes, dgx_golden::scene_names(&text).len());
+    assert_eq!(state.notice, None, "the replay read data.txt");
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
@@ -147,7 +152,7 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
         for (k, (a, e)) in rows.as_flattened().iter().zip(expected).enumerate() {
             diff.close(&format!("camera.rotation[{k}]"), *a, *e, ROTATION_TOL);
         }
-        if state.variant <= 3 {
+        if state.variant <= 4 {
             let camera = &state.camera;
             let distances = [camera.camera_pos(), camera.screen_pos()];
             let parts = [

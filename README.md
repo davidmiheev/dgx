@@ -14,7 +14,7 @@ machines.
 
 ## Status
 
-Phase 4. The window opens on the title screen, shows 3D variants 1 to 3,
+Phase 4. The window opens on the title screen, shows 3D variants 1 to 4,
 takes the C version's keys and mouse ([below](#keys)) and edits the
 expressions in the window. The other variants come next
 ([`docs/STEPS.md`](docs/STEPS.md)).
@@ -28,9 +28,10 @@ expressions in the window. The other variants come next
   to, so the title screens and axis labels match C's images too.
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves, variant 2, the tube along
-  `(cx, cy, cz)(t)`, and variant 3, the parametric surface
-  `(px, py, pz)(t, s)`; their geometry and frames match C's bit for bit. The
-  other plot types are still to port.
+  `(cx, cy, cz)(t)`, variant 3, the parametric surface
+  `(px, py, pz)(t, s)`, and variant 4, the polyhedron read from a file
+  ([below](#the-polyhedron)); their geometry and frames match C's bit for
+  bit. The other plot types are still to port.
 - `dgx-app` holds the state, its commands and the keymap, renders frames,
   and shows them in a window (winit + softbuffer) or writes them to a file.
   Replaying the C version's scene script through the keymap gives the same
@@ -61,6 +62,7 @@ cargo run --release -p dgx-app -- --variant 1             # the window, on 3D va
 cargo run -p dgx-app -- --dump frame.png --variant 1      # the same frame, headless
 cargo run -p dgx-app -- --dump frame.png --variant 1 --keys "x Right Right L"   # after some keys
 cargo run -p dgx-app -- --dump frame.png --variant 1 --script scene.txt          # after a scene script
+cargo run -p dgx-app -- --dump frame.png --variant 4 --data tests/golden/data.txt # a polyhedron
 cargo test --workspace
 ```
 
@@ -108,6 +110,26 @@ screen shows (`u(x, y)` for the surface, `f(x)` in 2D). While it is open, keys t
 `Enter` applies the text; if it does not compile, the field stays open with the error marked,
 and the plot keeps the previous expression. `Esc` closes the field and changes nothing. The C
 version asks in the terminal instead.
+
+## The polyhedron
+
+3D variant 4 draws the polyhedron in `data.txt` in the working directory, as
+the C version does, or in the file given with `--data <file>`. The file holds
+whitespace-separated numbers: the number of faces (at most 100), then for
+each face the number of its corners (at most 10) and their `x y z`. What
+follows is ignored. A triangle:
+
+```text
+1
+3   0 0 0   1 0 0   0 1 0
+```
+
+Faces may list their corners either way round. The file is read when the
+variant is selected, and again on `+`, `-` and `Tab`, so an edited file
+shows without restarting. If it is missing or wrong, the title screen comes
+back and says why, in a bar at the bottom, and on stderr: for example
+`bad data.txt: line 2: expected z of vertex 3 of face 1, a finite number, not "x"`.
+`tests/golden/data.txt` is the C version's dodecahedron.
 
 ## Mouse
 

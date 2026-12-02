@@ -30,7 +30,7 @@ fn palette_spec(scene: &str) -> Spec {
         "3d-3" | "3d-3-flat" | "3d-3-axes" => spec(Mode::Lit, RED, BLUE, MAGENTA),
         "3d-3-height" | "3d-3-height-flat" => spec(Mode::Ramp, RED, BLUE, MAGENTA),
         // Variant 4: DrawPolytope sets BLUE, then pallette(RED, BLUE, 1).
-        "3d-4" => spec(Mode::Lit, RED, BLUE, BLUE),
+        "3d-4" | "3d-4-flat" | "3d-4-height-axes" => spec(Mode::Lit, RED, BLUE, BLUE),
         // Variant 6: SetShadingColor(BLUE); DrawLinear3D(..., BLUE) -> pallette(BLUE, BLACK, 1).
         "3d-6" => spec(Mode::Lit, BLUE, BLACK, BLUE),
         _ => panic!("no palette inputs recorded for raster scene {scene}"),

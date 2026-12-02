@@ -3,13 +3,14 @@
 //! [`Renderer`] draws it, and the image must be C's, pixel for pixel: the
 //! title screens of both modes, but for their line on `i` (the expression
 //! editor is in the window, C's in the terminal), and every scene of 3D
-//! variants 1 to 3, the axis labels included.
+//! variants 1 to 4, the axis labels included. Variant 4 draws the polyhedron
+//! C's dump read, `tests/golden/data.txt`.
 //!
 //! The images are not committed; `scripts/sync-goldens.sh` makes them.
 //! Without them the test only says so.
 
 use dgx_app::Renderer;
-use dgx_app::state::{AppState, Mode};
+use dgx_app::state::{self, AppState, Command, Mode};
 use dgx_app::title::EDIT_BASELINE;
 use dgx_golden::image::{self, Image, Rect, Tolerance};
 use dgx_math::{Camera, DMat3, DVec3};
@@ -48,6 +49,15 @@ fn state(scene: &str) -> AppState {
     state.flags.axes = flag("state.show_axes");
     state.flags.lit = flag("state.shaded");
     state.flags.plot = !flag("state.hide_plot");
+    if (state.mode, state.variant) == (Mode::ThreeD, 4) {
+        // Read the polyhedron as the app does: select the variant, then put
+        // back the camera C had.
+        let camera = state.camera.clone();
+        state.data_path = dgx_golden::dir().join("data.txt");
+        state::update(&mut state, Command::SelectVariant(4));
+        assert_eq!((state.variant, &state.notice), (4, &None), "{scene}");
+        state.camera = camera;
+    }
     state
 }
 
@@ -69,7 +79,7 @@ fn scenes() -> Vec<(String, Quality)> {
                 g.value("state.dim").scalar(),
                 g.value("state.variant").scalar(),
             );
-            let drawn = variant == 0.0 || (dim == 3.0 && (1.0..=3.0).contains(&variant));
+            let drawn = variant == 0.0 || (dim == 3.0 && (1.0..=4.0).contains(&variant));
             drawn.then(|| (scene.to_owned(), quality))
         })
         .collect()
@@ -78,8 +88,18 @@ fn scenes() -> Vec<(String, Quality)> {
 #[test]
 fn frames_match_c_images() {
     let scenes = scenes();
-    assert!(scenes.len() >= 22, "scenes: {scenes:?}");
-    for title in ["3d-0", "2d-0", "3d-2", "3d-2-coarse", "3d-3", "3d-3-coarse"] {
+    assert!(scenes.len() >= 26, "scenes: {scenes:?}");
+    for title in [
+        "3d-0",
+        "2d-0",
+        "3d-2",
+        "3d-2-coarse",
+        "3d-3",
+        "3d-3-coarse",
+        "3d-4",
+        "3d-4-coarse",
+        "3d-4-height-axes",
+    ] {
         assert!(
             scenes.iter().any(|(s, _)| s == title),
             "no {title} in {scenes:?}"
