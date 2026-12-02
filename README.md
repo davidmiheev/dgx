@@ -14,9 +14,9 @@ machines.
 
 ## Status
 
-Phase 3. The window opens and shows 3D variant 1; `q` quits and `1` to `7`
-choose a variant. The other variants, the full keymap and the mouse come
-next ([`docs/STEPS.md`](docs/STEPS.md)).
+Phase 3. The window opens, shows 3D variant 1 and takes the C version's keys
+([below](#keys)). The other variants, the mouse, text and the expression
+editor come next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -27,18 +27,20 @@ next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves; its geometry and frames match C's bit
   for bit. The other plot types are still to port.
-- `dgx-app` holds the state and its commands, renders frames, and shows
-  them in a window (winit + softbuffer) or writes them to a file.
+- `dgx-app` holds the state, its commands and the keymap, renders frames,
+  and shows them in a window (winit + softbuffer) or writes them to a file.
+  Replaying the C version's scene script through the keymap gives the same
+  state as C at every scene.
 
 ## Layout
 
 | Crate | Role | Ported from |
 |---|---|---|
-| [`dgx-math`](crates/dgx-math) | camera and rotations, interpolation, solvers | `DX.c`, `interpolation.c`, `DGraphX.c` |
+| [`dgx-math`](crates/dgx-math) | camera and rotations, 2D view, interpolation, solvers | `DX.c`, `interpolation.c`, `DGraphX.c` |
 | [`dgx-expr`](crates/dgx-expr) | expression slots, compiled to thread-safe closures | tinyexpr, `compile_functions` |
 | [`dgx-render`](crates/dgx-render) | canvas, clipping, raster, shading | `FB_*` in `Xfun.c`, `rasterTriA` |
 | [`dgx-plot`](crates/dgx-plot) | tessellation per plot type, caches | `DrawGraph3DX`, `ParametricCurve3D`, ... |
-| [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
+| [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, keymap, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
 | [`dgx-golden`](crates/dgx-golden) | reader for the golden data (test support) | |
 
 Only `dgx-app` depends on windowing crates; everything else runs
@@ -53,6 +55,7 @@ Needs Rust 1.85 or newer. Building needs no system libraries.
 ```sh
 cargo run --release -p dgx-app -- --variant 1             # the window, on 3D variant 1
 cargo run -p dgx-app -- --dump frame.png --variant 1      # the same frame, headless
+cargo run -p dgx-app -- --dump frame.png --variant 1 --keys "x Right Right L"   # after some keys
 cargo test --workspace
 ```
 
@@ -70,6 +73,26 @@ with `--dump`, pixel for pixel:
 ```sh
 xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgraphx
 ```
+
+## Keys
+
+As in the C version. `--keys` presses keys before the first frame, by their
+X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`, `x`).
+
+| Key | 3D | 2D |
+|---|---|---|
+| `q` | quit | quit |
+| `0`, `1`-`7`, `F1`-`F7` | title screen, variant | title screen, variant (1-5) |
+| `Ctrl` | switch to 2D | switch to 3D |
+| `←` `→` | rotate about the axis chosen with `x`/`y`/`z`; in light mode (`l`), turn the light | pan |
+| `↑` `↓` | camera distance, or screen distance after `f` (`s` goes back) | pan |
+| `C` `V` | camera distance | zoom |
+| `Enter` | axes | node markers |
+| `L`, `P`, `G`, `R` | colour by height, Phong shading, floor grid, coarse frames while moving | |
+| `n` `b`, `8` `9`, `x` | | more/fewer nodes, uniform/Chebyshev nodes, grid lines (`y`/`z` hide them) |
+| `Backspace`, `Tab`, `+` `-` | hide the plot, next coefficient, solver grid size | the same; `Tab` picks the equation of variant 5 |
+
+`i` (edit an expression) comes with the in-window editor.
 
 ## Licence
 

@@ -74,7 +74,7 @@ Numbers are separated by single spaces and printed with 17 significant digits
 | `state.variant` | 1x1 | 0 (title) to 7 |
 | `state.show_axes` | 1x1 | `Enter`: 3D axes, 2D node markers |
 | `state.hide_plot` | 1x1 | `Backspace` |
-| `state.rotation_axis` | 1x1 | keyboard rotation axis: 1 X, 2 Y, 3 Z |
+| `state.rotation_axis` | 1x1 | keyboard rotation axis: 1 X, 2 Y, 3 Z; in 2D, 1 shows grid lines |
 | `state.shaded` | 1x1 | `L`: 1 shaded, 0 colour by height |
 | `state.light_mode` | 1x1 | `l`: arrows move the light |
 | `state.coefficient` | 1x1 | `Tab`: 3D parameter (1, 0.1, 0.01), 2D variant 5 equation |

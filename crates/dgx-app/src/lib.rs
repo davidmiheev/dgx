@@ -2,10 +2,11 @@
 //! window.
 //!
 //! The window (`window`, behind the default `window` feature) maps input to
-//! [`state::Command`]s, calls [`state::update`] and presents what a
-//! [`Renderer`] draws. Library crates never depend on windowing crates; only
+//! [`state::Command`]s ([`keymap`] for keys), calls [`state::update`] and
+//! presents what a [`Renderer`] draws. Library crates never depend on windowing crates; only
 //! this one does.
 
+pub mod keymap;
 pub mod state;
 #[cfg(feature = "window")]
 pub mod window;
@@ -25,6 +26,10 @@ pub const UNITS_PER_PX: f64 = 0.01;
 /// Domain of 3D variant 1: `[-5, 5]²`.
 const SURFACE_DOMAIN: (f64, f64) = (-5.0, 5.0);
 
+/// The 2D interpolation segment `[a, b]` (`a`, `b` in C's `main`); `C` and
+/// `V` zoom about its middle.
+const SEGMENT: (f64, f64) = (-5.0, 5.0);
+
 /// Draws frames, and keeps what does not change between them: the sampled
 /// surface, per geometry epoch, and the palette.
 #[derive(Debug, Default)]
@@ -43,10 +48,11 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: 3D variant 1. Everything else is a blank frame.
+    /// Drawn so far: 3D variant 1. Everything else, and a hidden plot
+    /// (`Backspace`), is a blank frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
-            (Mode::ThreeD, 1) => self.surface(state, quality, scale, canvas),
+            (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
         }
     }

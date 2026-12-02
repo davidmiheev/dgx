@@ -1,13 +1,26 @@
 //! Application state and the commands that change it.
 //!
-//! `update` is pure, so key bindings and mode logic are unit-tested without a
-//! window. This is a skeleton: it covers the commands below, and the keymap
-//! and the remaining rows of the parity checklist land in Phase 3
-//! (`docs/STEPS.md`).
+//! `update` is pure, so the keymap and mode logic are unit-tested without a
+//! window, and `tests/golden_state.rs` replays C's scene script through them.
+//! The fields mirror C's globals (named in each doc), with C's start-up
+//! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
 
 use dgx_expr::{Exprs, ParseError, Slot};
 use dgx_math::camera::KEY_STEP_DEG;
-use dgx_math::{Axis, Camera};
+use dgx_math::{Axis, Camera, Plane};
+
+/// The window size in logical pixels until the window says otherwise
+/// (`WND_WDT`, `WND_HGT` in C), and the size of the golden frames.
+pub const WINDOW_SIZE: (u32, u32) = (800, 700);
+
+/// Interpolation nodes at start-up (`N` in C).
+pub const NODES: usize = 6;
+
+/// Fewest and most interpolation nodes (`n` and `b` stop there; `NMAX` in C).
+pub const NODE_RANGE: (usize, usize) = (2, 100);
+
+/// Smallest and largest solver grid, `ngrid` x `ngrid` (`-` and `+` stop there).
+pub const NGRID_RANGE: (usize, usize) = (10, 100);
 
 /// 2D or 3D (`dim` in C). The C version starts in 3D.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +42,26 @@ impl Mode {
     }
 }
 
+/// What `Up` and `Down` move in 3D (`key_12` in C).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArrowTarget {
+    /// The camera, as `C`/`V` do (`s`).
+    #[default]
+    Camera,
+    /// The screen: a zoom with the camera fixed (`f`).
+    Screen,
+}
+
+/// Where the 2D interpolation nodes go (`mode` in C).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Spacing {
+    /// Evenly spaced (`8`).
+    #[default]
+    Uniform,
+    /// Chebyshev nodes (`9`).
+    Chebyshev,
+}
+
 /// Render toggles, with C's start-up values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flags {
@@ -38,10 +71,13 @@ pub struct Flags {
     pub grid: bool,
     /// Coarse frames while interacting (`R`). On.
     pub refine: bool,
-    /// 3D axes (`Enter`, `key_5`). Off.
+    /// 3D axes, 2D node markers (`Enter`, `key_5`). Off; `Ctrl` resets it.
     pub axes: bool,
-    /// Lit surfaces instead of colour by height (`L`, `key_8`). On.
+    /// Lit surfaces instead of colour by height (`L`, `key_8`). On in 3D;
+    /// `Ctrl` resets it, off in 2D, where it does nothing.
     pub lit: bool,
+    /// The plot is drawn (`Backspace` hides it, `key_6`). On; `Ctrl` resets it.
+    pub plot: bool,
 }
 
 impl Default for Flags {
@@ -52,6 +88,7 @@ impl Default for Flags {
             refine: true,
             axes: false,
             lit: true,
+            plot: true,
         }
     }
 }
@@ -69,6 +106,8 @@ pub enum Flag {
     Axes,
     /// [`Flags::lit`].
     Lit,
+    /// [`Flags::plot`].
+    Plot,
 }
 
 /// Everything the user can change.
@@ -80,12 +119,31 @@ pub struct AppState {
     pub variant: u8,
     /// The 3D view.
     pub camera: Camera,
-    /// World axis for keyboard rotation; the C version starts with Z.
+    /// World axis for keyboard rotation (`key_7`); the C version starts with Z.
     pub rotation_axis: Axis,
-    /// Render toggles.
-    pub flags: Flags,
+    /// What `Up`/`Down` move in 3D.
+    pub arrow_target: ArrowTarget,
+    /// `Left`/`Right` turn the light instead of the plot, while lit (`l`,
+    /// `key_9`).
+    pub light_mode: bool,
     /// Angle of the light in the camera's x-z plane, in degrees (`iter`).
     pub light_deg: i32,
+    /// The 2D view.
+    pub plane: Plane,
+    /// Grid lines across the 2D plane (`x` shows them, `y` and `z` hide them:
+    /// `key_7 == 1` in C).
+    pub plane_grid: bool,
+    /// Number of 2D interpolation nodes, also the BVP grid (`n`).
+    pub nodes: usize,
+    /// Placement of the 2D interpolation nodes.
+    pub spacing: Spacing,
+    /// `Tab` cycles 1, 2, 3 (`key_10`): the solver coefficient 1, 0.1, 0.01
+    /// in 3D, the equation of 2D variant 5.
+    pub coefficient: u8,
+    /// Solver grid size, `ngrid` x `ngrid` (3D variants 5-7).
+    pub ngrid: usize,
+    /// Render toggles.
+    pub flags: Flags,
     /// The expressions, compiled.
     pub exprs: Exprs,
     /// Why the last expression the user entered was rejected, if it was. The
@@ -98,13 +156,22 @@ pub struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        let (width, height) = WINDOW_SIZE;
         Self {
             mode: Mode::default(),
             variant: 0,
             camera: Camera::initial(),
             rotation_axis: Axis::Z,
-            flags: Flags::default(),
+            arrow_target: ArrowTarget::default(),
+            light_mode: false,
             light_deg: 0,
+            plane: Plane::new(f64::from(width), f64::from(height)),
+            plane_grid: false,
+            nodes: NODES,
+            spacing: Spacing::default(),
+            coefficient: 1,
+            ngrid: NGRID_RANGE.0,
+            flags: Flags::default(),
             exprs: Exprs::default(),
             expr_error: None,
             epoch: 0,
@@ -112,15 +179,25 @@ impl Default for AppState {
     }
 }
 
-/// A user action, after the shell has mapped keys and mouse input.
+/// A user action, after the shell has mapped keys and mouse input
+/// (`keymap::command` for keys).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Quit the application.
     Quit,
     /// Show variant `n` of the current mode; out-of-range values are ignored.
+    /// Variants 4 to 7 read `data.txt` or solve again (`key_11` in C).
     SelectVariant(u8),
-    /// Switch between 2D and 3D, back to the title screen with a fresh camera.
+    /// Switch between 2D and 3D, back to the title screen, resetting what C
+    /// resets.
     ToggleMode,
+    /// The window is now `width` x `height` logical pixels.
+    Resize {
+        /// Width in logical pixels.
+        width: f64,
+        /// Height in logical pixels.
+        height: f64,
+    },
     /// Choose the world axis for keyboard rotation.
     SelectAxis(Axis),
     /// One keyboard rotation step about the selected axis; `dir` is +1 or -1.
@@ -135,10 +212,47 @@ pub enum Command {
         /// Vertical delta in pixels.
         dy: f64,
     },
-    /// Change the camera distance.
+    /// Change the camera distance (the screen moves with the camera).
     Distance(f64),
     /// Change the screen distance (zoom).
     Zoom(f64),
+    /// Choose what `Up`/`Down` move.
+    SetArrowTarget(ArrowTarget),
+    /// Switch `Left`/`Right` between rotating the plot and turning the light.
+    ToggleLightMode,
+    /// Turn the light by one degree; `dir` is +1 or -1.
+    TurnLight {
+        /// +1 or -1.
+        dir: i8,
+    },
+    /// Move the 2D window by fractions of its width and height (see
+    /// [`Plane::pan`]).
+    PanPlane {
+        /// Fraction of the width; positive moves the window right.
+        x: f64,
+        /// Fraction of the height; positive moves the window up.
+        y: f64,
+    },
+    /// Zoom the 2D view out (`dir` > 0) or in by `factor`, about the line
+    /// `x = centre` (see [`Plane::zoom`]).
+    ZoomPlane {
+        /// +1 out, -1 in.
+        dir: i8,
+        /// The vertical line that stays put.
+        centre: f64,
+        /// Zoom factor, > 1.
+        factor: f64,
+    },
+    /// Show or hide the 2D grid lines.
+    SetPlaneGrid(bool),
+    /// Add (+1) or remove (-1) an interpolation node.
+    Nodes(i8),
+    /// Choose where the interpolation nodes go.
+    SetSpacing(Spacing),
+    /// Next coefficient (`Tab`).
+    CycleCoefficient,
+    /// Grow (+1) or shrink (-1) the solver grid.
+    SolverGrid(i8),
     /// Flip a render toggle.
     Toggle(Flag),
     /// Compile and store a new source for `slot`. If it does not compile,
@@ -170,12 +284,21 @@ pub enum Redraw {
 /// C calls it from the draw function on every frame until the user moves the
 /// camera or zooms, and selecting a variant re-arms it (`InitKey`). For
 /// variant 1 the position is fixed, so placing it once on selection is the
-/// same. Variants 2 and 3 place the camera from their geometry; they come
+/// same. Variants 2 to 7 place the camera from their geometry; they come
 /// with Phase 4.
 fn placement(mode: Mode, variant: u8) -> Option<(f64, f64)> {
     match (mode, variant) {
         // DrawGraph3DX over [-5, 5]: (b + 5, 2 (b - a)).
         (Mode::ThreeD, 1) => Some((10.0, 20.0)),
+        _ => None,
+    }
+}
+
+/// `value` moved one step by `dir` within `lo..=hi`; `None` at the ends.
+fn step(value: usize, dir: i8, (lo, hi): (usize, usize)) -> Option<usize> {
+    match dir.signum() {
+        1 if value < hi => Some(value + 1),
+        -1 if value > lo => Some(value - 1),
         _ => None,
     }
 }
@@ -189,7 +312,12 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             if let Some((pos, focus)) = placement(state.mode, n) {
                 state.camera.set_position(pos, focus);
             }
-            Redraw::Frame
+            if n >= 4 {
+                state.epoch += 1;
+                Redraw::Geometry
+            } else {
+                Redraw::Frame
+            }
         }
         Command::SelectVariant(_) => Redraw::None,
         Command::ToggleMode => {
@@ -199,8 +327,21 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             };
             state.variant = 0;
             state.camera = Camera::initial();
+            state.rotation_axis = Axis::Z;
+            state.light_mode = false;
+            let (width, height) = state.plane.size();
+            state.plane = Plane::new(width, height);
+            state.plane_grid = false;
+            state.spacing = Spacing::Uniform;
+            state.flags.axes = false;
+            state.flags.plot = true;
+            state.flags.lit = state.mode == Mode::ThreeD;
             state.epoch += 1;
             Redraw::Geometry
+        }
+        Command::Resize { width, height } => {
+            state.plane.resize(width, height);
+            Redraw::Frame
         }
         Command::SelectAxis(axis) => {
             state.rotation_axis = axis;
@@ -223,6 +364,61 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             state.camera.change_screen_pos(delta);
             Redraw::Frame
         }
+        Command::SetArrowTarget(target) => {
+            state.arrow_target = target;
+            Redraw::None
+        }
+        Command::ToggleLightMode => {
+            state.light_mode = !state.light_mode;
+            Redraw::None
+        }
+        Command::TurnLight { dir } => {
+            state.light_deg += i32::from(dir.signum());
+            Redraw::Frame
+        }
+        Command::PanPlane { x, y } => {
+            state.plane.pan(x, y);
+            Redraw::Frame
+        }
+        Command::ZoomPlane {
+            dir,
+            centre,
+            factor,
+        } => {
+            state.plane.zoom(dir, centre, factor);
+            Redraw::Frame
+        }
+        Command::SetPlaneGrid(on) => {
+            state.plane_grid = on;
+            Redraw::Frame
+        }
+        Command::Nodes(dir) => match step(state.nodes, dir, NODE_RANGE) {
+            Some(n) => {
+                state.nodes = n;
+                state.epoch += 1;
+                Redraw::Geometry
+            }
+            None => Redraw::None,
+        },
+        Command::SetSpacing(spacing) if spacing != state.spacing => {
+            state.spacing = spacing;
+            state.epoch += 1;
+            Redraw::Geometry
+        }
+        Command::SetSpacing(_) => Redraw::None,
+        Command::CycleCoefficient => {
+            state.coefficient = state.coefficient % 3 + 1;
+            state.epoch += 1;
+            Redraw::Geometry
+        }
+        Command::SolverGrid(dir) => match step(state.ngrid, dir, NGRID_RANGE) {
+            Some(n) => {
+                state.ngrid = n;
+                state.epoch += 1;
+                Redraw::Geometry
+            }
+            None => Redraw::None,
+        },
         Command::Toggle(flag) => {
             let flags = &mut state.flags;
             let value = match flag {
@@ -231,6 +427,7 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
                 Flag::Refine => &mut flags.refine,
                 Flag::Axes => &mut flags.axes,
                 Flag::Lit => &mut flags.lit,
+                Flag::Plot => &mut flags.plot,
             };
             *value = !*value;
             Redraw::Frame
@@ -261,13 +458,15 @@ mod tests {
         assert_eq!(state.rotation_axis, Axis::Z);
         assert_eq!(state.flags, Flags::default());
         assert_eq!(state.camera, Camera::initial());
+        assert_eq!((state.nodes, state.ngrid, state.coefficient), (6, 10, 1));
+        assert_eq!(state.plane.window(), [-4.0, 4.0, -3.5, 3.5]);
     }
 
     #[test]
     fn variant_range_depends_on_mode() {
         let mut state = AppState::default();
-        assert_eq!(update(&mut state, Command::SelectVariant(7)), Redraw::Frame);
-        assert_eq!(state.variant, 7);
+        assert_eq!(update(&mut state, Command::SelectVariant(3)), Redraw::Frame);
+        assert_eq!(state.variant, 3);
         update(&mut state, Command::ToggleMode);
         assert_eq!(state.mode, Mode::TwoD);
         assert_eq!(update(&mut state, Command::SelectVariant(6)), Redraw::None);
@@ -275,20 +474,67 @@ mod tests {
     }
 
     #[test]
-    fn toggle_mode_resets_view_and_invalidates_geometry() {
+    fn variants_4_to_7_recompute_on_selection() {
+        let mut state = AppState::default();
+        assert_eq!(
+            update(&mut state, Command::SelectVariant(6)),
+            Redraw::Geometry
+        );
+        assert_eq!(
+            update(&mut state, Command::SelectVariant(6)),
+            Redraw::Geometry
+        );
+        assert_eq!(state.epoch, 2);
+    }
+
+    #[test]
+    fn toggle_mode_resets_what_c_resets() {
         let mut state = AppState::default();
         update(&mut state, Command::SelectVariant(3));
-        update(
-            &mut state,
+        let changes = [
             Command::Drag {
                 dx: 40.0,
                 dy: -15.0,
             },
-        );
-        assert_ne!(state.camera, Camera::initial());
+            Command::SelectAxis(Axis::X),
+            Command::ToggleLightMode,
+            Command::TurnLight { dir: 1 },
+            Command::PanPlane { x: 0.5, y: 0.0 },
+            Command::SetPlaneGrid(true),
+            Command::Nodes(1),
+            Command::SetSpacing(Spacing::Chebyshev),
+            Command::CycleCoefficient,
+            Command::SolverGrid(1),
+            Command::SetArrowTarget(ArrowTarget::Screen),
+            Command::Toggle(Flag::Axes),
+            Command::Toggle(Flag::Plot),
+            Command::Toggle(Flag::Phong),
+        ];
+        for command in changes {
+            update(&mut state, command);
+        }
+        let epoch = state.epoch;
         assert_eq!(update(&mut state, Command::ToggleMode), Redraw::Geometry);
-        assert_eq!((state.variant, state.epoch), (0, 1));
+        assert_eq!((state.variant, state.epoch), (0, epoch + 1));
         assert_eq!(state.camera, Camera::initial());
+        assert_eq!(state.rotation_axis, Axis::Z);
+        assert!(!state.light_mode && !state.plane_grid);
+        assert_eq!(state.plane, Plane::new(800.0, 700.0));
+        assert_eq!(state.spacing, Spacing::Uniform);
+        let flags = Flags {
+            phong: false,
+            lit: false,
+            ..Flags::default()
+        };
+        assert_eq!(state.flags, flags, "2D: axes off, plot shown, not lit");
+        // Kept, as in C.
+        assert_eq!(
+            (state.light_deg, state.nodes, state.coefficient, state.ngrid),
+            (1, 7, 2, 11)
+        );
+        assert_eq!(state.arrow_target, ArrowTarget::Screen);
+        update(&mut state, Command::ToggleMode);
+        assert!(state.flags.lit, "3D: lit again");
     }
 
     #[test]
@@ -299,10 +545,23 @@ mod tests {
             Command::Drag { dx: 1.0, dy: 2.0 },
             Command::Distance(1.0),
             Command::Zoom(-0.5),
+            Command::TurnLight { dir: -1 },
+            Command::PanPlane { x: 0.0, y: 0.01 },
+            Command::ZoomPlane {
+                dir: 1,
+                centre: 0.0,
+                factor: 1.1,
+            },
+            Command::Resize {
+                width: 300.0,
+                height: 200.0,
+            },
         ] {
             assert_eq!(update(&mut state, command), Redraw::Frame);
         }
         assert_eq!(state.epoch, 0);
+        assert_eq!(state.light_deg, -1);
+        assert_eq!(state.plane.size(), (300.0, 200.0));
     }
 
     #[test]
@@ -331,13 +590,53 @@ mod tests {
     }
 
     #[test]
+    fn counts_stop_at_their_limits() {
+        let mut state = AppState::default();
+        assert_eq!(update(&mut state, Command::SolverGrid(-1)), Redraw::None);
+        for _ in 0..200 {
+            update(&mut state, Command::SolverGrid(1));
+        }
+        assert_eq!(state.ngrid, 100);
+        for _ in 0..10 {
+            update(&mut state, Command::Nodes(-1));
+        }
+        assert_eq!(state.nodes, 2);
+        assert_eq!(state.epoch, 90 + 4, "only real changes bump the epoch");
+    }
+
+    #[test]
+    fn tab_cycles_three_coefficients() {
+        let mut state = AppState::default();
+        let mut seen = vec![];
+        for _ in 0..4 {
+            assert_eq!(
+                update(&mut state, Command::CycleCoefficient),
+                Redraw::Geometry
+            );
+            seen.push(state.coefficient);
+        }
+        assert_eq!(seen, [2, 3, 1, 2]);
+    }
+
+    #[test]
+    fn spacing_changes_invalidate_geometry() {
+        let mut state = AppState::default();
+        let chebyshev = Command::SetSpacing(Spacing::Chebyshev);
+        assert_eq!(update(&mut state, chebyshev.clone()), Redraw::Geometry);
+        assert_eq!(update(&mut state, chebyshev), Redraw::None);
+        assert_eq!(state.epoch, 1);
+    }
+
+    #[test]
     fn toggles_flip_one_flag() {
         let mut state = AppState::default();
         update(&mut state, Command::Toggle(Flag::Grid));
+        update(&mut state, Command::Toggle(Flag::Plot));
         assert_eq!(
             state.flags,
             Flags {
                 grid: false,
+                plot: false,
                 ..Flags::default()
             }
         );

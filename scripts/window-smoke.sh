@@ -8,12 +8,14 @@
 #   1. `--variant 1` shows exactly the dumped frame (800x700);
 #   2. resized to 640x480, it shows exactly the dump at that size;
 #   3. keys reach the app: `2` shows variant 2 (blank for now), `1` variant 1;
-#   4. idle, it uses no CPU;
-#   5. `q` quits with status 0;
-#   6. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
+#   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
+#      distances), the window shows exactly `--dump --keys` with the same keys;
+#   5. idle, it uses no CPU;
+#   6. `q` quits with status 0;
+#   7. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
 #      `--dump --size 400x350 --scale 2`;
-#   7. without a display it exits with status 1 and says why;
-#   8. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#   8. without a display it exits with status 1 and says why;
+#   9. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys go through XTEST to the focused window: winit ignores the
 # synthetic events of `xdotool key --window`.
@@ -60,9 +62,10 @@ shows() {
     cp "$tmp/shot.png" "window-smoke-$name.png"
 }
 
+# key <keysym>...: press keys in the window, one at a time.
 key() {
     xdotool windowfocus --sync "$wid" 2> /dev/null
-    xdotool key "$1"
+    xdotool key --delay 20 "$@"
 }
 
 dump() {
@@ -75,6 +78,10 @@ dump "$tmp/v1.png" --variant 1
 dump "$tmp/v1-small.png" --variant 1 --size 640x480
 dump "$tmp/v2-small.png" --variant 2 --size 640x480
 dump "$tmp/v1-hidpi.png" --variant 1 --size 400x350 --scale 2
+# Shift (L, plus) and Ctrl included; the second Control_L returns to 3D, and
+# `1` places the camera again, before the rest.
+keys="c Control_L Control_L 1 x Right Right y Left Left Left Return P G L f Up Up s Down plus Tab"
+dump "$tmp/v1-keys.png" --variant 1 --size 640x480 --keys "$keys"
 
 start --variant 1
 shows variant-1 "$tmp/v1.png"
@@ -84,6 +91,9 @@ key 2
 shows key-2 "$tmp/v2-small.png"
 key 1
 shows key-1 "$tmp/v1-small.png"
+# shellcheck disable=SC2086 # one word per key
+key $keys
+shows keymap "$tmp/v1-keys.png"
 
 ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
 t0=$(ticks)
