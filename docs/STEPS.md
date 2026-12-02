@@ -301,9 +301,26 @@ out the exact arithmetic.
 
 ## Phase 4: parity
 
-- [ ] **4.1 Variant 2:** tube along `(cx, cy, cz)(t)`, t in [0, 10π]:
+- [x] **4.1 Variant 2:** tube along `(cx, cy, cz)(t)`, t in [0, 10π]:
   parallel-transport frames, one-sided differences at domain edges, gaps over
-  NaN spans, backface culling.
+  NaN spans, backface culling. `dgx-plot::tube`: `Tube::sample` walks the
+  curve once per epoch (401 rings of 10 vertices, radius a fortieth of the
+  extent in y, at least 0.05), `Tube::draw` emits the faces turned to the eye,
+  the axes and the floor grid two radii under the tube, every frame; coarse
+  frames join every second ring. The tube is always lit (`L` does not apply)
+  in C's blue palette, per pixel or flat (`P`). The camera is placed from the
+  extent of `cy`, as C does on every frame until the user moves the camera
+  or zooms: the state keeps that as `auto_place`, set by selecting a variant
+  or a mode, cleared by the distance and zoom commands, and a new `cy` from
+  the editor moves the camera while it is set. C's quirk is kept: a NaN
+  anywhere on the curve makes the winding sum NaN, and the culling then
+  keeps the faces turned away (the inside of the tube). Goldens: C's dump
+  script gained `3d-2-coarse`, `3d-2-flat` and `3d-2-axes` (DGraphX
+  `dump-scenes.txt`); the geometry of the three tube raster scenes matches
+  C's `.geom` bit for bit and renders C's colour and depth buffers bit for
+  bit (`dgx-plot/tests/golden_tube.rs`), the four frames match C's window
+  images, labels included, and the camera distances match C's at every
+  variant-2 scene. The smoke script checks `2` shows the tube.
 - [ ] **4.2 Variant 3:** parametric surface on [-π, π]².
 - [ ] **4.3 Variant 4:** polyhedron from `data.txt` (at most 100 faces and 10
   vertices per face); parse errors as `Result`, a bad file returns to the title

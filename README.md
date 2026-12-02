@@ -14,9 +14,10 @@ machines.
 
 ## Status
 
-Phase 3. The window opens on the title screen, shows 3D variant 1, takes
-the C version's keys and mouse ([below](#keys)) and edits the expressions in
-the window. The other variants come next ([`docs/STEPS.md`](docs/STEPS.md)).
+Phase 4. The window opens on the title screen, shows 3D variants 1 and 2,
+takes the C version's keys and mouse ([below](#keys)) and edits the
+expressions in the window. The other variants come next
+([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -26,8 +27,9 @@ the window. The other variants come next ([`docs/STEPS.md`](docs/STEPS.md)).
   depth buffers bit for bit. It draws text in the font C's text falls back
   to, so the title screens and axis labels match C's images too.
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
-  floor grid, contours and iso-curves; its geometry and frames match C's bit
-  for bit. The other plot types are still to port.
+  floor grid, contours and iso-curves, and variant 2, the tube along
+  `(cx, cy, cz)(t)`; their geometry and frames match C's bit for bit. The
+  other plot types are still to port.
 - `dgx-app` holds the state, its commands and the keymap, renders frames,
   and shows them in a window (winit + softbuffer) or writes them to a file.
   Replaying the C version's scene script through the keymap gives the same

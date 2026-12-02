@@ -3,6 +3,9 @@
 
 use dgx_math::Camera;
 use dgx_math::c::{self, Mat3, Vec3};
+use dgx_render::{PALETTE_LEN, Rgb};
+
+use crate::overlay::shade_level;
 
 /// What the plots need of the camera and the light.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +59,25 @@ impl Eye {
     /// `cameraPos * view - p + centre`.
     pub fn to_eye(&self, p: Vec3) -> Vec3 {
         std::array::from_fn(|k| self.camera_pos * self.view[k] - p[k] + self.centre[k])
+    }
+
+    /// The colour of a face lit by the light, from `palette` (`flatShade`):
+    /// the face normal turned towards `to_eye` (a unit vector), then its
+    /// diffuse and specular levels.
+    pub(crate) fn flat_lit(
+        &self,
+        t: &[Vec3; 3],
+        to_eye: Vec3,
+        palette: &[Rgb; PALETTE_LEN],
+    ) -> Rgb {
+        let e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+        let e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+        let mut n = c::normalize(c::cross(e1, e2));
+        if c::dot(n, to_eye) < 0.0 {
+            n = n.map(|x| -x);
+        }
+        let (r, n) = c::reflect(self.light, n);
+        palette[shade_level(c::dot(n, self.light), 64) * 32 + shade_level(c::dot(r, to_eye), 32)]
     }
 }
 

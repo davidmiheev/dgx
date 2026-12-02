@@ -20,9 +20,9 @@ pub mod window;
 
 use dgx_expr::Slot;
 use dgx_plot::overlay::AXIS_LABELS;
-use dgx_plot::{Eye, Projector, Quality, Style, Surface};
+use dgx_plot::{Eye, Projector, Quality, Style, Surface, Tube, tube};
 use dgx_render::palette::{self, Spec, named};
-use dgx_render::{Canvas, DrawList, Projection, Rgb, Shading, Viewport};
+use dgx_render::{Canvas, DrawList, PALETTE_LEN, Projection, Rgb, Shading, Viewport};
 use state::{AppState, Mode};
 
 /// Background of 3D frames (`FB_Begin(BLACK)` in C).
@@ -49,11 +49,12 @@ pub fn text_scale(scale: f64) -> usize {
 }
 
 /// Draws frames, and keeps what does not change between them: the sampled
-/// surface, per geometry epoch, and the palette.
+/// plots, per geometry epoch, and the palette.
 #[derive(Debug, Default)]
 pub struct Renderer {
     palette: palette::Cache,
     surface: Option<(u64, Surface)>,
+    tube: Option<(u64, Tube)>,
 }
 
 impl Renderer {
@@ -66,13 +67,14 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: the title screens (variant 0) and 3D variant 1.
+    /// Drawn so far: the title screens (variant 0) and 3D variants 1 and 2.
     /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
     /// The expression editor, while open, goes over the bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
             (mode, 0) => title::draw(mode, scale, canvas),
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
+            (Mode::ThreeD, 2) if state.flags.plot => self.tube(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
         }
         if let Some(editor) = &state.editor {
@@ -91,17 +93,9 @@ impl Renderer {
         let Some((_, surface)) = &self.surface else {
             unreachable!("sampled above")
         };
-        let flags = &state.flags;
-        let style = Style {
-            lit: flags.lit,
-            phong: flags.phong,
-            grid: flags.grid,
-            axes: flags.axes,
-            quality,
-        };
         // SetShadingColor(GREEN), then pallette(BLUE, GREEN, key_8, 64).
-        let palette = self.palette.get(&Spec {
-            mode: if flags.lit {
+        let spec = Spec {
+            mode: if state.flags.lit {
                 palette::Mode::Lit
             } else {
                 palette::Mode::Ramp
@@ -110,29 +104,84 @@ impl Renderer {
             second: named::GREEN,
             shading: named::GREEN,
             rows: 64,
+        };
+        let style = style(state, quality);
+        let palette = self.palette.get(&spec);
+        frame(state, palette, scale, canvas, |eye, projector| {
+            surface.draw(&style, eye, palette, projector);
         });
-        let eye = Eye::of(&state.camera, state.light_deg);
-        let viewport = Viewport::centred(canvas.width(), canvas.height(), UNITS_PER_PX / scale);
-        let projection = Projection::new(&state.camera, viewport);
-        let mut projector = Projector::new(projection);
-        surface.draw(&style, &eye, palette, &mut projector);
-        let list = DrawList {
-            background: BACKGROUND,
-            commands: projector.into_commands(),
+    }
+
+    /// 3D variant 2: a tube along `(cx, cy, cz)(t)`, `t` in `[0, 10π]`
+    /// (`ParametricCurve3D(curvefun, 0, 10 PI, ...)`).
+    fn tube(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        let epoch = state.epoch;
+        if self.tube.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            let curve = [Slot::Cx, Slot::Cy, Slot::Cz].map(|slot| state.exprs.get(slot));
+            let tube = Tube::sample(|k, t| curve[k].eval(&[t]), tube::RANGE);
+            self.tube = Some((epoch, tube));
+        }
+        let Some((_, tube)) = &self.tube else {
+            unreachable!("sampled above")
         };
-        let shading = Shading {
-            light: eye.light_f32(),
-            palette: Box::new(*palette),
+        // SetShadingColor(BLUE), then pallette(BLUE, BLACK, 1, 64): always lit.
+        let spec = Spec {
+            mode: palette::Mode::Lit,
+            first: named::BLUE,
+            second: named::BLACK,
+            shading: named::BLUE,
+            rows: 64,
         };
-        dgx_render::render(&list, &shading, canvas);
-        if flags.axes {
-            // Over the frame, at the projected point cut to whole pixels, as
-            // C stores it in an `XPoint` (`DrawAxisLabels`).
-            let text = text_scale(scale);
-            for (name, at) in AXIS_LABELS {
-                let [x, y] = projection.point(&at);
-                canvas.draw_text(x as i64, y as i64, name, named::LIGHT_GREEN, text);
-            }
+        let style = style(state, quality);
+        let palette = self.palette.get(&spec);
+        frame(state, palette, scale, canvas, |eye, projector| {
+            tube.draw(&style, eye, palette, projector);
+        });
+    }
+}
+
+/// How to draw the current 3D plot.
+fn style(state: &AppState, quality: Quality) -> Style {
+    let flags = &state.flags;
+    Style {
+        lit: flags.lit,
+        phong: flags.phong,
+        grid: flags.grid,
+        axes: flags.axes,
+        quality,
+    }
+}
+
+/// Render a 3D frame: what `draw` emits for the current camera, shaded with
+/// `palette`, then the axis labels if the axes are on.
+fn frame(
+    state: &AppState,
+    palette: &[Rgb; PALETTE_LEN],
+    scale: f64,
+    canvas: &mut Canvas,
+    draw: impl FnOnce(&Eye, &mut Projector),
+) {
+    let eye = Eye::of(&state.camera, state.light_deg);
+    let viewport = Viewport::centred(canvas.width(), canvas.height(), UNITS_PER_PX / scale);
+    let projection = Projection::new(&state.camera, viewport);
+    let mut projector = Projector::new(projection);
+    draw(&eye, &mut projector);
+    let list = DrawList {
+        background: BACKGROUND,
+        commands: projector.into_commands(),
+    };
+    let shading = Shading {
+        light: eye.light_f32(),
+        palette: Box::new(*palette),
+    };
+    dgx_render::render(&list, &shading, canvas);
+    if state.flags.axes {
+        // Over the frame, at the projected point cut to whole pixels, as C
+        // stores it in an `XPoint` (`DrawAxisLabels`).
+        let text = text_scale(scale);
+        for (name, at) in AXIS_LABELS {
+            let [x, y] = projection.point(&at);
+            canvas.draw_text(x as i64, y as i64, name, named::LIGHT_GREEN, text);
         }
     }
 }
