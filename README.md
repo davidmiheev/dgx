@@ -14,7 +14,7 @@ machines.
 
 ## Status
 
-Phase 2. There is no window yet.
+Phase 3. There is no window yet; frames render headless.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -22,7 +22,10 @@ Phase 2. There is no window yet.
 - `dgx-render` rasterizes and shades a frame's draw list exactly as the C
   version does: replaying C's rasterizer commands reproduces its colour and
   depth buffers bit for bit.
-- The other crates hold their types and the C functions still to port.
+- `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
+  floor grid, contours and iso-curves; its geometry and frames match C's bit
+  for bit. The other plot types are still to port.
+- `dgx-app` holds the state and its commands, and renders a frame.
 
 ## Layout
 
@@ -46,7 +49,7 @@ Needs Rust 1.85 or newer, and no system libraries for now.
 
 ```sh
 cargo test --workspace
-cargo run -p dgx-app -- --dump frame.ppm   # headless frame, 800x700
+cargo run -p dgx-app -- --dump frame.png --variant 1   # headless frame, 800x700
 ```
 
 ## Licence

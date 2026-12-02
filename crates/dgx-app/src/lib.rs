@@ -1,21 +1,96 @@
 //! The DGraphX application: state, commands and rendering of a frame.
 //!
-//! The window shell (Phase 3 in `docs/STEPS.md`) will map input to
-//! [`state::Command`]s, call [`state::update`] and present what [`render`]
-//! draws. Library crates never depend on windowing crates; only this one will.
+//! The window shell (Phase 3 in `docs/STEPS.md`) maps input to
+//! [`state::Command`]s, calls [`state::update`] and presents what a
+//! [`Renderer`] draws. Library crates never depend on windowing crates; only
+//! this one does.
 
 pub mod state;
 
-use dgx_plot::Quality;
-use dgx_render::{Canvas, Rgb, rgb};
-use state::AppState;
+use dgx_expr::Slot;
+use dgx_plot::{Eye, Projector, Quality, Style, Surface};
+use dgx_render::palette::{self, Spec, named};
+use dgx_render::{Canvas, DrawList, Projection, Rgb, Shading, Viewport};
+use state::{AppState, Mode};
 
-/// Placeholder background until the C colours are ported.
-pub const BACKGROUND: Rgb = rgb(0, 0, 0);
+/// Background of 3D frames (`FB_Begin(BLACK)` in C).
+pub const BACKGROUND: Rgb = named::BLACK;
 
-/// Draw `state` into `canvas` at `quality`.
-///
-/// Scaffold: only clears the canvas. Plots arrive with Phases 3 and 4.
-pub fn render(_state: &AppState, _quality: Quality, canvas: &mut Canvas) {
-    canvas.clear(BACKGROUND);
+/// Scene units per logical pixel in 3D (`INIT_SCALE` in C).
+pub const UNITS_PER_PX: f64 = 0.01;
+
+/// Domain of 3D variant 1: `[-5, 5]²`.
+const SURFACE_DOMAIN: (f64, f64) = (-5.0, 5.0);
+
+/// Draws frames, and keeps what does not change between them: the sampled
+/// surface, per geometry epoch, and the palette.
+#[derive(Debug, Default)]
+pub struct Renderer {
+    palette: palette::Cache,
+    surface: Option<(u64, Surface)>,
+}
+
+impl Renderer {
+    /// A renderer with empty caches.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Draw `state` into `canvas` at `quality`. `scale` is the display's
+    /// scale factor: the canvas is in physical pixels, and the scene keeps its
+    /// size in logical pixels.
+    ///
+    /// Drawn so far: 3D variant 1. Everything else is a blank frame.
+    pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        match (state.mode, state.variant) {
+            (Mode::ThreeD, 1) => self.surface(state, quality, scale, canvas),
+            _ => canvas.clear(BACKGROUND),
+        }
+    }
+
+    /// 3D variant 1: `z = u(x, y)` (`DrawGraph3DX(-5, 5, {u}, BLUE, GREEN, ...)`).
+    fn surface(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        let epoch = state.epoch;
+        if self.surface.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            let u = state.exprs.get(Slot::U);
+            let (a, b) = SURFACE_DOMAIN;
+            self.surface = Some((epoch, Surface::sample(|x, y| u.eval(&[x, y]), a, b)));
+        }
+        let Some((_, surface)) = &self.surface else {
+            unreachable!("sampled above")
+        };
+        let flags = &state.flags;
+        let style = Style {
+            lit: flags.lit,
+            phong: flags.phong,
+            grid: flags.grid,
+            axes: flags.axes,
+            quality,
+        };
+        // SetShadingColor(GREEN), then pallette(BLUE, GREEN, key_8, 64).
+        let palette = self.palette.get(&Spec {
+            mode: if flags.lit {
+                palette::Mode::Lit
+            } else {
+                palette::Mode::Ramp
+            },
+            first: named::BLUE,
+            second: named::GREEN,
+            shading: named::GREEN,
+            rows: 64,
+        });
+        let eye = Eye::of(&state.camera, state.light_deg);
+        let viewport = Viewport::centred(canvas.width(), canvas.height(), UNITS_PER_PX / scale);
+        let mut projector = Projector::new(Projection::new(&state.camera, viewport));
+        surface.draw(&style, &eye, palette, &mut projector);
+        let list = DrawList {
+            background: BACKGROUND,
+            commands: projector.into_commands(),
+        };
+        let shading = Shading {
+            light: eye.light_f32(),
+            palette: Box::new(*palette),
+        };
+        dgx_render::render(&list, &shading, canvas);
+    }
 }

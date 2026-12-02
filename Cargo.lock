@@ -181,6 +181,7 @@ name = "dgx-app"
 version = "0.1.0"
 dependencies = [
  "dgx-expr",
+ "dgx-golden",
  "dgx-math",
  "dgx-plot",
  "dgx-render",
@@ -209,6 +210,13 @@ dependencies = [
 [[package]]
 name = "dgx-plot"
 version = "0.1.0"
+dependencies = [
+ "dgx-expr",
+ "dgx-golden",
+ "dgx-math",
+ "dgx-render",
+ "rayon",
+]
 
 [[package]]
 name = "dgx-render"

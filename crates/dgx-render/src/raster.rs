@@ -24,17 +24,10 @@ use crate::canvas::{Band, Canvas, Rgb};
 use crate::draw::{Command, DrawList, MAX_ATTRS, Shader, Shading, Vertex};
 use crate::shade::shade;
 
-/// C's `(int)` of a double as x86-64 computes it: truncation toward zero, and
-/// `INT_MIN` for NaN or out-of-range values. The C rasterizer relies on this
-/// for geometry far off screen (for example a bounding box ending past
-/// `INT_MAX` is empty), so the port reproduces it on every platform.
-pub(crate) fn c_int(v: f64) -> i32 {
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&v) {
-        v as i32
-    } else {
-        i32::MIN
-    }
-}
+/// C's `(int)` conversion (`dgx_math::c::int`): NaN and out-of-range values
+/// become `INT_MIN`. The C rasterizer relies on this for geometry far off
+/// screen (for example a bounding box ending past `INT_MAX` is empty).
+pub(crate) use dgx_math::c::int as c_int;
 
 /// Rows per band. Small bands keep threads evenly loaded: in C, one band per
 /// thread left the thread with the middle of a plot doing ~1.5x the average.

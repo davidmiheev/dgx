@@ -29,15 +29,19 @@ impl Mode {
     }
 }
 
-/// Render toggles. All start on, as in `Xfun.c`.
+/// Render toggles, with C's start-up values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flags {
-    /// Per-pixel (Phong) instead of per-face shading (`P`).
+    /// Per-pixel (Phong) instead of per-face shading (`P`). On.
     pub phong: bool,
-    /// Floor grid under 3D plots (`G`).
+    /// Floor grid under 3D plots (`G`). On.
     pub grid: bool,
-    /// Coarse frames while interacting (`R`).
+    /// Coarse frames while interacting (`R`). On.
     pub refine: bool,
+    /// 3D axes (`Enter`, `key_5`). Off.
+    pub axes: bool,
+    /// Lit surfaces instead of colour by height (`L`, `key_8`). On.
+    pub lit: bool,
 }
 
 impl Default for Flags {
@@ -46,6 +50,8 @@ impl Default for Flags {
             phong: true,
             grid: true,
             refine: true,
+            axes: false,
+            lit: true,
         }
     }
 }
@@ -59,6 +65,10 @@ pub enum Flag {
     Grid,
     /// [`Flags::refine`].
     Refine,
+    /// [`Flags::axes`].
+    Axes,
+    /// [`Flags::lit`].
+    Lit,
 }
 
 /// Everything the user can change.
@@ -74,6 +84,8 @@ pub struct AppState {
     pub rotation_axis: Axis,
     /// Render toggles.
     pub flags: Flags,
+    /// Angle of the light in the camera's x-z plane, in degrees (`iter`).
+    pub light_deg: i32,
     /// The expressions, compiled.
     pub exprs: Exprs,
     /// Why the last expression the user entered was rejected, if it was. The
@@ -92,6 +104,7 @@ impl Default for AppState {
             camera: Camera::initial(),
             rotation_axis: Axis::Z,
             flags: Flags::default(),
+            light_deg: 0,
             exprs: Exprs::default(),
             expr_error: None,
             epoch: 0,
@@ -151,12 +164,31 @@ pub enum Redraw {
     Quit,
 }
 
+/// Where a variant puts the camera when it is selected: screen distance and
+/// eye-to-screen distance (`InitCameraPosition` in C).
+///
+/// C calls it from the draw function on every frame until the user moves the
+/// camera or zooms, and selecting a variant re-arms it (`InitKey`). For
+/// variant 1 the position is fixed, so placing it once on selection is the
+/// same. Variants 2 and 3 place the camera from their geometry; they come
+/// with Phase 4.
+fn placement(mode: Mode, variant: u8) -> Option<(f64, f64)> {
+    match (mode, variant) {
+        // DrawGraph3DX over [-5, 5]: (b + 5, 2 (b - a)).
+        (Mode::ThreeD, 1) => Some((10.0, 20.0)),
+        _ => None,
+    }
+}
+
 /// Apply `command` to `state`.
 pub fn update(state: &mut AppState, command: Command) -> Redraw {
     match command {
         Command::Quit => Redraw::Quit,
         Command::SelectVariant(n) if n <= state.mode.max_variant() => {
             state.variant = n;
+            if let Some((pos, focus)) = placement(state.mode, n) {
+                state.camera.set_position(pos, focus);
+            }
             Redraw::Frame
         }
         Command::SelectVariant(_) => Redraw::None,
@@ -197,6 +229,8 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
                 Flag::Phong => &mut flags.phong,
                 Flag::Grid => &mut flags.grid,
                 Flag::Refine => &mut flags.refine,
+                Flag::Axes => &mut flags.axes,
+                Flag::Lit => &mut flags.lit,
             };
             *value = !*value;
             Redraw::Frame
@@ -269,6 +303,21 @@ mod tests {
             assert_eq!(update(&mut state, command), Redraw::Frame);
         }
         assert_eq!(state.epoch, 0);
+    }
+
+    #[test]
+    fn variant_1_places_the_camera_like_c() {
+        let mut state = AppState::default();
+        update(&mut state, Command::SelectVariant(1));
+        assert_eq!(
+            (state.camera.camera_pos(), state.camera.screen_pos()),
+            (30.0, 10.0)
+        );
+        // Moving the camera keeps it moved until a variant is selected again.
+        update(&mut state, Command::Distance(2.0));
+        assert_eq!(state.camera.camera_pos(), 32.0);
+        update(&mut state, Command::SelectVariant(1));
+        assert_eq!(state.camera.camera_pos(), 30.0);
     }
 
     #[test]

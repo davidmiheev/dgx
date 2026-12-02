@@ -66,6 +66,17 @@ impl Camera {
         }
     }
 
+    /// A camera with exactly these parts, for example C's dumped state. The
+    /// rotation is taken as given, not orthonormalized.
+    pub fn from_parts(rotation: DMat3, camera_pos: f64, screen_pos: f64, centre: DVec3) -> Self {
+        Self {
+            rotation,
+            camera_pos,
+            screen_pos,
+            centre,
+        }
+    }
+
     /// The start-up view of `InitialPosition()` in `DX.c`: 35° about world X,
     /// then -45° about world Z, with the initial distances of the C globals.
     pub fn initial() -> Self {
@@ -78,6 +89,16 @@ impl Camera {
     /// The rotation `M` from world to camera space.
     pub fn rotation(&self) -> DMat3 {
         self.rotation
+    }
+
+    /// The rotation as C stores it: row-major.
+    pub fn rotation_rows(&self) -> [[f64; 3]; 3] {
+        let m = self.rotation.transpose();
+        [
+            m.x_axis.to_array(),
+            m.y_axis.to_array(),
+            m.z_axis.to_array(),
+        ]
     }
 
     /// Distance of the eye (`cameraPos` in C).

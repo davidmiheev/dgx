@@ -23,5 +23,8 @@ dgx-math.workspace = true
 dgx-plot.workspace = true
 dgx-render.workspace = true
 
+[dev-dependencies]
+dgx-golden.workspace = true
+
 [lints]
 workspace = true
