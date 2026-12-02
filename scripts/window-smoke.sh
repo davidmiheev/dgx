@@ -15,13 +15,18 @@
 #   6. after `t`, a left-drag turns it as a trackball (the dumps of the two
 #      modes differ);
 #   7. a right-drag and wheel clicks change the camera distance;
-#   8. idle, it uses no CPU;
-#   9. `q` quits with status 0;
-#  10. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
+#   8. frame pacing, from the frames `DGRAPHX_TRACE` logs: a flood of wheel
+#      clicks gets fewer frames than clicks, at least 33 ms apart, coarse, and
+#      then a full frame 40 ms after the last coarse one; the window ends up
+#      showing exactly the dump;
+#   9. after `R`, the same flood gets full frames only;
+#  10. idle, it uses no CPU;
+#  11. `q` quits with status 0;
+#  12. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
 #      `--dump --size 400x350 --scale 2`;
-#  11. and a drag there turns the view by its logical pixels;
-#  12. without a display it exits with status 1 and says why;
-#  13. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  13. and a drag there turns the view by its logical pixels;
+#  14. without a display it exits with status 1 and says why;
+#  15. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys and the mouse go through XTEST (keys to the focused window):
 # winit ignores the synthetic events of `xdotool key --window`.
@@ -89,6 +94,41 @@ dump() {
     "$bin" --dump "$out" "$@" || { echo "dump failed: $*"; exit 1; }
 }
 
+# flood <button>: 20 quick clicks of wheel button 4 (up) or 5 (down): 40
+# wheel events, as winit counts XTEST's clicks (see the distance check).
+flood() {
+    xdotool mousemove --window "$wid" --sync 300 200
+    xdotool click --repeat 20 --delay 1 "$1"
+}
+
+# paced <name> <line> <coarse|full>: the frames the trace logged after <line>,
+# for a flood, were paced: fewer than 20, at least 33 ms apart, coarse during
+# the flood or full throughout, and the last one full, at least 40 ms after a
+# coarse frame before it ended.
+paced() {
+    local name=$1 from=$2 want=$3 verdict
+    verdict=$(tail -n +"$((from + 1))" "$tmp/log" | awk -v want="$want" '
+        $1 == "frame" { n++; start[n] = $2; q[n] = $3; end[n] = $2 + $4 }
+        END {
+            if (n == 0) { print "no frames"; exit }
+            if (n >= 20) { print n " frames for 20 clicks"; exit }
+            for (i = 2; i <= n; i++)
+                if (start[i] - start[i - 1] < 32.5) { print "frames " start[i] - start[i - 1] " ms apart"; exit }
+            if (q[n] != "full") { print "left coarse"; exit }
+            if (n > 1 && q[n - 1] == "coarse" && start[n] - end[n - 1] < 39.5) {
+                print "the full frame came " start[n] - end[n - 1] " ms after the coarse one"; exit
+            }
+            for (i = 1; i <= n; i++) if (q[i] == "coarse") c++
+            if (want == "coarse" && c == 0) { print "no coarse frame"; exit }
+            if (want == "full" && c > 0) { print c " coarse frames"; exit }
+            print "ok " n " frames for 20 clicks, " c + 0 " coarse"
+        }')
+    case $verdict in
+        ok*) pass "$name: ${verdict#ok }" ;;
+        *) fail "$name: $verdict"; sed 's/^/  /' "$tmp/log" | tail -n +"$((from + 1))" ;;
+    esac
+}
+
 # distinct <name> <a.png> <b.png>: the two dumps differ, so a check telling
 # them apart means something.
 distinct() {
@@ -117,14 +157,18 @@ dump "$tmp/turntable.png" "${mouse[@]}" --script "$tmp/turn-again.txt"
 mouse+=(--script "$tmp/trackball.txt")
 dump "$tmp/trackball.png" "${mouse[@]}"
 dump "$tmp/distance.png" "${mouse[@]}" --script "$tmp/distance.txt"
+mouse+=(--script "$tmp/distance.txt")
+echo "scroll down 40" > "$tmp/flood.txt"
+dump "$tmp/flood.png" "${mouse[@]}" --script "$tmp/flood.txt"
 distinct drag "$tmp/v1-keys.png" "$tmp/turn.png"
 distinct trackball "$tmp/turntable.png" "$tmp/trackball.png"
 distinct distance "$tmp/trackball.png" "$tmp/distance.png"
+distinct flood "$tmp/distance.png" "$tmp/flood.png"
 # At scale 2: logical (100, 100) is physical (200, 200).
 echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
 
-start --variant 1
+DGRAPHX_TRACE=1 start --variant 1
 shows variant-1 "$tmp/v1.png"
 xdotool windowsize "$wid" 640 480
 shows resized "$tmp/v1-small.png"
@@ -146,6 +190,18 @@ drag 3 300 200 0 25
 # wheels that have them (libinput) give one event a click.
 xdotool click 4
 shows distance "$tmp/distance.png"
+# The camera distance moves by 0.5 a click, exactly, so the flood back up
+# after `R` ends where the distance check did.
+lines=$(wc -l < "$tmp/log")
+flood 5
+shows flood "$tmp/flood.png"
+paced pacing "$lines" coarse
+key R
+sleep 0.5
+lines=$(wc -l < "$tmp/log")
+flood 4
+shows flood-back "$tmp/distance.png"
+paced "pacing after R" "$lines" full
 
 ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
 t0=$(ticks)
