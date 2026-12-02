@@ -13,15 +13,19 @@ name = "dgraphx"
 path = "src/main.rs"
 
 [features]
-default = ["export"]
+default = ["export", "window"]
 # `--dump frame.png` (PPM always works).
 export = ["dgx-render/export"]
+# The interactive window. Off: a headless binary that only has `--dump`.
+window = ["dep:softbuffer", "dep:winit"]
 
 [dependencies]
 dgx-expr.workspace = true
 dgx-math.workspace = true
 dgx-plot.workspace = true
 dgx-render.workspace = true
+softbuffer = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
 
 [dev-dependencies]
 dgx-golden.workspace = true
