@@ -3,9 +3,9 @@
 //!
 //! Frames are rendered at the window's physical size, with the scene scaled
 //! by the display's scale factor, so it keeps its logical size and stays sharp
-//! on HiDPI screens. The loop sleeps until an event arrives. Input goes
-//! through [`key_command`] to [`state::update`]; the full keymap, the mouse
-//! and the frame pacing are steps 3.3 to 3.5.
+//! on HiDPI screens. The loop sleeps until an event arrives. Keys go through
+//! [`keymap::command`] to [`state::update`]; the mouse and the frame pacing
+//! are steps 3.4 and 3.5.
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -15,13 +15,14 @@ use dgx_plot::Quality;
 use dgx_render::Canvas;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::Key;
+use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::Renderer;
+use crate::keymap;
 use crate::state::{self, AppState, Command, Redraw};
 
 /// Window title (`WND_TITLE` in C).
@@ -103,19 +104,48 @@ fn new_event_loop() -> Result<EventLoop<()>, Error> {
     }
 }
 
-/// The command a key press gives, if any. Provisional, until the keymap
-/// (step 3.3): `q` quits and the digits select a variant, as in C.
-pub fn key_command(key: &Key) -> Option<Command> {
-    let Key::Character(text) = key else {
-        return None;
-    };
-    match text.as_str() {
-        "q" | "Q" => Some(Command::Quit),
-        digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7") => {
-            Some(Command::SelectVariant(digit.parse().ok()?))
+/// The keymap's key for a winit key, if the keymap has one.
+pub fn keymap_key(key: &Key) -> Option<keymap::Key> {
+    use keymap::Key as K;
+    Some(match key {
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => K::Char(c),
+                _ => return None,
+            }
         }
-        _ => None,
-    }
+        Key::Named(named) => match named {
+            NamedKey::ArrowUp => K::Up,
+            NamedKey::ArrowDown => K::Down,
+            NamedKey::ArrowLeft => K::Left,
+            NamedKey::ArrowRight => K::Right,
+            NamedKey::Enter => K::Enter,
+            NamedKey::Backspace => K::Backspace,
+            NamedKey::Tab => K::Tab,
+            NamedKey::Control => K::Control,
+            NamedKey::F1 => K::F(1),
+            NamedKey::F2 => K::F(2),
+            NamedKey::F3 => K::F(3),
+            NamedKey::F4 => K::F(4),
+            NamedKey::F5 => K::F(5),
+            NamedKey::F6 => K::F(6),
+            NamedKey::F7 => K::F(7),
+            NamedKey::F8 => K::F(8),
+            NamedKey::F9 => K::F(9),
+            NamedKey::F10 => K::F(10),
+            NamedKey::F11 => K::F(11),
+            NamedKey::F12 => K::F(12),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// `physical` in logical pixels at `scale`.
+fn logical(physical: PhysicalSize<u32>, scale: f64) -> (f64, f64) {
+    let size: LogicalSize<f64> = physical.to_logical(scale);
+    (size.width, size.height)
 }
 
 /// The window and what presents to it.
@@ -168,17 +198,24 @@ impl Shell {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
         };
+        // The 2D view follows the window (SetSize in C), from Resized; and
+        // here, as X11 may deliver the first redraw before any Resized.
+        let scale = view.window.scale_factor();
+        let (lw, lh) = logical(size, scale);
+        if self.state.plane.size() != (lw, lh) {
+            let resize = Command::Resize {
+                width: lw,
+                height: lh,
+            };
+            state::update(&mut self.state, resize);
+        }
         let (width, height) = (size.width as usize, size.height as usize);
         let canvas = match &mut self.canvas {
             Some(c) if (c.width(), c.height()) == (width, height) => c,
             other => other.insert(Canvas::new(width, height)),
         };
-        self.renderer.render(
-            &self.state,
-            Quality::Full,
-            view.window.scale_factor(),
-            canvas,
-        );
+        self.renderer
+            .render(&self.state, Quality::Full, scale, canvas);
         // softbuffer needs the size explicitly, and X11 can deliver the first
         // redraw before any Resized event: set it every time (free when unchanged).
         view.surface
@@ -222,7 +259,16 @@ impl ApplicationHandler for Shell {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => self.apply(event_loop, Command::Quit),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Resized(size) => {
+                if let Some(view) = &self.view {
+                    let (width, height) = logical(size, view.window.scale_factor());
+                    if width > 0.0 && height > 0.0 {
+                        // Before any key that follows it, as in C.
+                        self.apply(event_loop, Command::Resize { width, height });
+                    }
+                }
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(view) = &self.view {
                     view.window.request_redraw();
                 }
@@ -237,11 +283,20 @@ impl ApplicationHandler for Shell {
                     KeyEvent {
                         logical_key,
                         state: ElementState::Pressed,
+                        repeat,
                         ..
                     },
                 ..
             } => {
-                if let Some(command) = key_command(&logical_key) {
+                let Some(key) = keymap_key(&logical_key) else {
+                    return;
+                };
+                // Held keys repeat, as in C, except Ctrl: X does not repeat
+                // modifiers, so in C holding Ctrl switched 2D/3D once.
+                if repeat && key == keymap::Key::Control {
+                    return;
+                }
+                if let Some(command) = keymap::command(&self.state, key) {
                     self.apply(event_loop, command);
                 }
             }
@@ -253,7 +308,6 @@ impl ApplicationHandler for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winit::keyboard::NamedKey;
 
     fn key(text: &str) -> Key {
         Key::Character(text.into())
@@ -273,13 +327,28 @@ mod tests {
     }
 
     #[test]
-    fn q_quits_and_digits_select_variants() {
-        assert_eq!(key_command(&key("q")), Some(Command::Quit));
-        assert_eq!(key_command(&key("Q")), Some(Command::Quit));
-        assert_eq!(key_command(&key("1")), Some(Command::SelectVariant(1)));
-        assert_eq!(key_command(&key("7")), Some(Command::SelectVariant(7)));
-        assert_eq!(key_command(&key("8")), None);
-        assert_eq!(key_command(&key("x")), None);
-        assert_eq!(key_command(&Key::Named(NamedKey::Escape)), None);
+    fn winit_keys_reach_the_keymap() {
+        use keymap::Key as K;
+        let table = [
+            (key("q"), Some(K::Char('q'))),
+            (key("L"), Some(K::Char('L'))),
+            (key("+"), Some(K::Char('+'))),
+            (Key::Named(NamedKey::ArrowLeft), Some(K::Left)),
+            (Key::Named(NamedKey::Enter), Some(K::Enter)),
+            (Key::Named(NamedKey::Control), Some(K::Control)),
+            (Key::Named(NamedKey::F7), Some(K::F(7))),
+            (Key::Named(NamedKey::Escape), None),
+            (Key::Named(NamedKey::Shift), None),
+            (key("ab"), None),
+        ];
+        for (winit, expected) in table {
+            assert_eq!(keymap_key(&winit), expected, "{winit:?}");
+        }
+    }
+
+    #[test]
+    fn logical_size() {
+        assert_eq!(logical(PhysicalSize::new(800, 700), 2.0), (400.0, 350.0));
+        assert_eq!(logical(PhysicalSize::new(801, 3), 1.5), (534.0, 2.0));
     }
 }

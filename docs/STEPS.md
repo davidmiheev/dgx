@@ -188,8 +188,24 @@ out the exact arithmetic.
   Xvfb and checks the window against `--dump` pixel for pixel at 800x700, after
   a resize, after keys and at scale factor 2; no CPU while idle; exit statuses
   (CI runs it on Linux). Wayland, macOS and Windows are compile-checked only.
-- [ ] **3.3 Keymap.** A table from keys to `Command`; complete `Command` and
-  `update` for the keyboard rows of the checklist.
+- [x] **3.3 Keymap.** `dgx-app::keymap`: its own `Key` type (winit keys and X
+  keysym names map onto it) and `command(state, key)`, the table: C's
+  `KeyPressFunction` with the parts of the draw function that act on the keys
+  it records. The state gained the rest of C's key state: the 2D view
+  (`dgx-math::Plane`, `SetSize`, `scale`, `xshift`, `yshift` operation for
+  operation), nodes and their spacing, 2D grid lines, `Tab` coefficient,
+  solver grid, light mode, the `Up`/`Down` target, hidden plot; `Ctrl` resets
+  what C resets. `dgx-app/tests/golden_state.rs` replays C's whole scene script
+  through the keymap and matches every scene's state, the 2D view bit for bit
+  and the camera as in 1.1 (`drag`/`scroll` lines through stand-ins for the
+  mouse map, 3.4). DGraphX gained four scenes the replay needed: light mode,
+  hidden plot, and zooms of an off-centre 2D window by key, wheel and
+  right-drag; the image test covers the first two. Dropped C quirks, recorded
+  in the plan: presses between two redraws counting once and keys on the title
+  screen moving the next plot; `L`/`l` in 2D; light mode surviving colour by
+  height. `--keys` presses keys before the first frame (also with `--dump`),
+  and the smoke script checks keys typed into the window against it. The
+  plan's 2D row gained `x` (grid lines), missing until now. `i` is 3.8.
 - [ ] **3.4 Mouse and camera modes.** Trackball drag, right-drag distance, wheel
   zoom; add a turntable mode and decide the default.
 - [ ] **3.5 Event loop.** Coalesce motion, cap redraws at about 30 fps and carry

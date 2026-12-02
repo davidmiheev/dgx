@@ -1,9 +1,10 @@
 //! The `dgraphx` binary.
 //!
 //! `dgraphx` opens the window; `--variant <n>` starts on variant `n` of 3D
-//! mode instead of the title screen. `dgraphx --dump frame.png` (or `.ppm`)
-//! renders the same frame headless instead. Without a display, the window
-//! fails with exit status 1.
+//! mode instead of the title screen, and `--keys` presses keys first (X
+//! keysym names, as in C's scene scripts and `xdotool`: `--keys "x Right
+//! Right L"`). `dgraphx --dump frame.png` (or `.ppm`) renders the same frame
+//! headless instead. Without a display, the window fails with exit status 1.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -11,16 +12,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use dgx_app::Renderer;
+use dgx_app::keymap::{self, Key};
 use dgx_app::state::{self, AppState, Command};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
-const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>]
-       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--scale <factor>]";
+const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"]
+       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--scale <factor>]";
 
-/// The C version's window size (`WND_WDT`, `WND_HGT`), and the frame size of
-/// the benchmarks in the migration plan.
-const DEFAULT_SIZE: (usize, usize) = (800, 700);
+/// The C version's window size, and the frame size of the benchmarks in the
+/// migration plan.
+const DEFAULT_SIZE: (usize, usize) = (state::WINDOW_SIZE.0 as usize, state::WINDOW_SIZE.1 as usize);
 
 const MAX_SIDE: usize = 16_384;
 
@@ -29,18 +31,24 @@ enum Cli {
     Help,
     /// Size in logical pixels.
     Window {
-        width: usize,
-        height: usize,
-        variant: u8,
+        size: (usize, usize),
+        start: Start,
     },
     /// Size in logical pixels; the image is `scale` times larger.
     Dump {
         path: PathBuf,
-        width: usize,
-        height: usize,
-        variant: u8,
+        size: (usize, usize),
+        start: Start,
         scale: f64,
     },
+}
+
+/// Where the app starts: on `variant` of 3D mode (0: the title screen), then
+/// after pressing `keys`.
+#[derive(Debug, Default, PartialEq)]
+struct Start {
+    variant: u8,
+    keys: Vec<Key>,
 }
 
 fn main() -> ExitCode {
@@ -50,18 +58,13 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
-        Ok(Cli::Window {
-            width,
-            height,
-            variant,
-        }) => window(width, height, variant),
+        Ok(Cli::Window { size, start }) => window(size, &start),
         Ok(Cli::Dump {
             path,
-            width,
-            height,
-            variant,
+            size,
+            start,
             scale,
-        }) => match dump(&path, (width, height), variant, scale) {
+        }) => match dump(&path, size, &start, scale) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("dgraphx: cannot write {}: {err}", path.display());
@@ -75,20 +78,34 @@ fn main() -> ExitCode {
     }
 }
 
-/// The start-up state, on `variant` of 3D mode (0: the title screen).
-fn initial_state(variant: u8) -> AppState {
+/// The start-up state of a window of `size` logical pixels. A `q` among the
+/// keys does nothing.
+fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     let mut app = AppState::default();
-    if variant > 0 {
-        state::update(&mut app, Command::SelectVariant(variant));
+    let resize = Command::Resize {
+        width: width as f64,
+        height: height as f64,
+    };
+    state::update(&mut app, resize);
+    if start.variant > 0 {
+        state::update(&mut app, Command::SelectVariant(start.variant));
+    }
+    for &key in &start.keys {
+        match keymap::command(&app, key) {
+            None | Some(Command::Quit) => {}
+            Some(command) => {
+                state::update(&mut app, command);
+            }
+        }
     }
     app
 }
 
 #[cfg(feature = "window")]
-fn window(width: usize, height: usize, variant: u8) -> ExitCode {
+fn window((width, height): (usize, usize), start: &Start) -> ExitCode {
+    let state = initial_state((width, height), start);
     // parse_size bounds the sides, so they fit in u32.
-    let size = (width as u32, height as u32);
-    match dgx_app::window::run(initial_state(variant), size) {
+    match dgx_app::window::run(state, (width as u32, height as u32)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("dgraphx: {err}\n(--dump renders a frame without a window)");
@@ -98,14 +115,14 @@ fn window(width: usize, height: usize, variant: u8) -> ExitCode {
 }
 
 #[cfg(not(feature = "window"))]
-fn window(_: usize, _: usize, _: u8) -> ExitCode {
+fn window(_: (usize, usize), _: &Start) -> ExitCode {
     eprintln!("dgraphx: this build has no window (the window feature is off); use --dump");
     ExitCode::FAILURE
 }
 
 /// Render a frame of `size` logical pixels at display scale `scale`, as the
 /// window would, and write it to `path`.
-fn dump(path: &Path, size: (usize, usize), variant: u8, scale: f64) -> std::io::Result<()> {
+fn dump(path: &Path, size: (usize, usize), start: &Start, scale: f64) -> std::io::Result<()> {
     // Check the format before creating the file, so a bad name leaves nothing behind.
     let png = match path.extension().and_then(|e| e.to_str()) {
         Some("ppm") => false,
@@ -120,7 +137,8 @@ fn dump(path: &Path, size: (usize, usize), variant: u8, scale: f64) -> std::io::
     };
     let (width, height) = physical(size, scale);
     let mut canvas = Canvas::new(width, height);
-    Renderer::new().render(&initial_state(variant), Quality::Full, scale, &mut canvas);
+    let state = initial_state(size, start);
+    Renderer::new().render(&state, Quality::Full, scale, &mut canvas);
     let mut out = BufWriter::new(File::create(path)?);
     if png {
         #[cfg(feature = "export")]
@@ -140,7 +158,7 @@ fn physical((width, height): (usize, usize), scale: f64) -> (usize, usize) {
 fn parse_args(args: &[String]) -> Result<Cli, String> {
     let mut path = None;
     let mut size = DEFAULT_SIZE;
-    let mut variant = 0;
+    let mut start = Start::default();
     let mut scale = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -163,15 +181,25 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             }
             "--variant" => {
                 let value = args.next().ok_or("--variant needs a number")?;
-                variant = match value.parse::<u8>() {
+                start.variant = match value.parse::<u8>() {
                     Ok(n) if n <= state::Mode::ThreeD.max_variant() => n,
                     _ => return Err(format!("bad variant '{value}', expected 0 to 7")),
                 };
             }
+            "--keys" => {
+                let value = args.next().ok_or("--keys needs key names")?;
+                for name in value.split_whitespace() {
+                    start.keys.push(Key::from_keysym(name).ok_or_else(|| {
+                        format!(
+                            "unknown key '{name}' in --keys; use X keysym names such as \
+                             Right, Return, BackSpace, Control_L, plus or x"
+                        )
+                    })?);
+                }
+            }
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
-    let (width, height) = size;
     Ok(match path {
         Some(path) => {
             let scale = scale.unwrap_or(1.0);
@@ -181,20 +209,15 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             }
             Cli::Dump {
                 path,
-                width,
-                height,
-                variant,
+                size,
+                start,
                 scale,
             }
         }
         None if scale.is_some() => {
             return Err("--scale needs --dump; the window takes the display's scale".into());
         }
-        None => Cli::Window {
-            width,
-            height,
-            variant,
-        },
+        None => Cli::Window { size, start },
     })
 }
 
@@ -216,15 +239,21 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    fn variant(variant: u8) -> Start {
+        Start {
+            variant,
+            keys: vec![],
+        }
+    }
+
     #[test]
     fn dump_with_default_size() {
         assert_eq!(
             parse_args(&args(&["--dump", "a.ppm"])),
             Ok(Cli::Dump {
                 path: "a.ppm".into(),
-                width: 800,
-                height: 700,
-                variant: 0,
+                size: (800, 700),
+                start: Start::default(),
                 scale: 1.0
             })
         );
@@ -243,9 +272,8 @@ mod tests {
             ])),
             Ok(Cli::Dump {
                 path: "a.ppm".into(),
-                width: 64,
-                height: 48,
-                variant: 1,
+                size: (64, 48),
+                start: variant(1),
                 scale: 1.0
             })
         );
@@ -259,9 +287,8 @@ mod tests {
             ])),
             Ok(Cli::Dump {
                 path: "a.ppm".into(),
-                width: 400,
-                height: 350,
-                variant: 0,
+                size: (400, 350),
+                start: Start::default(),
                 scale: 2.0
             })
         );
@@ -281,24 +308,56 @@ mod tests {
         assert_eq!(
             parse_args(&args(&[])),
             Ok(Cli::Window {
-                width: 800,
-                height: 700,
-                variant: 0
+                size: (800, 700),
+                start: Start::default()
             })
         );
         assert_eq!(
             parse_args(&args(&["--variant", "1", "--size", "640x480"])),
             Ok(Cli::Window {
-                width: 640,
-                height: 480,
-                variant: 1
+                size: (640, 480),
+                start: variant(1)
             })
+        );
+    }
+
+    #[test]
+    fn keys_are_keysym_names() {
+        let Ok(Cli::Window { start, .. }) =
+            parse_args(&args(&["--keys", " x  Right\tplus ", "--keys", "L"]))
+        else {
+            panic!("window")
+        };
+        let keys = [Key::Char('x'), Key::Right, Key::Char('+'), Key::Char('L')];
+        assert_eq!(start.keys, keys);
+        let err = parse_args(&args(&["--keys", "x Rigth"])).unwrap_err();
+        assert!(err.starts_with("unknown key 'Rigth'"), "{err}");
+    }
+
+    #[test]
+    fn the_start_state_follows_the_keys() {
+        let start = Start {
+            variant: 1,
+            keys: ["q", "c", "Control_L", "Control_L", "1", "x", "Right", "L"]
+                .map(|name| Key::from_keysym(name).unwrap())
+                .to_vec(),
+        };
+        let app = initial_state((640, 480), &start);
+        assert_eq!(app.plane.size(), (640.0, 480.0));
+        assert_eq!((app.variant, app.rotation_axis), (1, dgx_math::Axis::X));
+        assert!(!app.flags.lit);
+        // `c` moved the camera, then `1` placed it again: only the rotation is left.
+        assert_eq!(app.camera.camera_pos(), 30.0);
+        assert_ne!(
+            app.camera.rotation(),
+            dgx_math::Camera::initial().rotation()
         );
     }
 
     #[test]
     fn rejects_bad_input() {
         assert!(parse_args(&args(&["--dump"])).is_err());
+        assert!(parse_args(&args(&["--keys"])).is_err());
         assert!(parse_args(&args(&["--frobnicate"])).is_err());
         assert!(parse_args(&args(&["--dump", "a.ppm", "--variant", "8"])).is_err());
         for size in ["64", "0x10", "10x", "x10", "-1x5", "99999x10"] {

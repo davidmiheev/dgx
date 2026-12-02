@@ -41,6 +41,7 @@ fn state(scene: &str) -> AppState {
     state.flags.refine = flag("state.refine");
     state.flags.axes = flag("state.show_axes");
     state.flags.lit = flag("state.shaded");
+    state.flags.plot = !flag("state.hide_plot");
     state
 }
 
@@ -58,9 +59,8 @@ fn scenes() -> Vec<(String, Quality)> {
             };
             let scene = scene.trim();
             let g = dgx_golden::load(scene);
-            let drawn = g.value("state.dim").scalar() == 3.0
-                && g.value("state.variant").scalar() == 1.0
-                && g.value("state.hide_plot").scalar() == 0.0;
+            let drawn =
+                g.value("state.dim").scalar() == 3.0 && g.value("state.variant").scalar() == 1.0;
             drawn.then(|| (scene.to_owned(), quality))
         })
         .collect()
