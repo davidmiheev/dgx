@@ -5,7 +5,8 @@
 #   xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgraphx
 #
 # Checks, in order:
-#   1. `--variant 1` shows exactly the dumped frame (800x700);
+#   1. it starts on the title screen, exactly the dumped one (800x700), and
+#      `1` shows exactly the dumped variant 1;
 #   2. resized to 640x480, it shows exactly the dump at that size;
 #   3. keys reach the app: `2` shows variant 2 (blank for now), `1` variant 1;
 #   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
@@ -23,7 +24,7 @@
 #  10. idle, it uses no CPU;
 #  11. `q` quits with status 0;
 #  12. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
-#      `--dump --size 400x350 --scale 2`;
+#      `--dump --size 400x350 --scale 2`: the title screen, then variant 1;
 #  13. and a drag there turns the view by its logical pixels;
 #  14. without a display it exits with status 1 and says why;
 #  15. so it does without libxkbcommon-x11 (winit panics; the app reports it).
@@ -137,6 +138,8 @@ distinct() {
     fi
 }
 
+dump "$tmp/title.png"
+dump "$tmp/title-hidpi.png" --size 400x350 --scale 2
 dump "$tmp/v1.png" --variant 1
 dump "$tmp/v1-small.png" --variant 1 --size 640x480
 dump "$tmp/v2-small.png" --variant 2 --size 640x480
@@ -168,7 +171,11 @@ distinct flood "$tmp/distance.png" "$tmp/flood.png"
 echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
 
-DGRAPHX_TRACE=1 start --variant 1
+distinct title "$tmp/title.png" "$tmp/v1.png"
+
+DGRAPHX_TRACE=1 start
+shows title "$tmp/title.png"
+key 1
 shows variant-1 "$tmp/v1.png"
 xdotool windowsize "$wid" 640 480
 shows resized "$tmp/v1-small.png"
@@ -225,7 +232,9 @@ else
 fi
 pid=
 
-WINIT_X11_SCALE_FACTOR=2 start --variant 1 --size 400x350
+WINIT_X11_SCALE_FACTOR=2 start --size 400x350
+shows title-scale-2 "$tmp/title-hidpi.png"
+key 1
 shows scale-2 "$tmp/v1-hidpi.png"
 drag 1 200 200 120 -48
 shows drag-scale-2 "$tmp/turn-hidpi.png"

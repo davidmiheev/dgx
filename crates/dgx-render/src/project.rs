@@ -117,6 +117,20 @@ impl Projection {
             .map(|m| m[0] * t[0] + m[1] * t[1] + m[2] * t[2])
     }
 
+    /// Where `p` lands on the canvas, in pixels (`Projection`, then
+    /// `invmap`, before C stores it in whole pixels). Unlike [`segment`], a
+    /// point behind the near plane is not dropped: C places the axis labels
+    /// this way.
+    ///
+    /// [`segment`]: Self::segment
+    pub fn point(&self, p: &[f64; 3]) -> [f64; 2] {
+        let t = self.camera_space(p);
+        let w = self.camera_pos - t[1];
+        let focal = self.focal();
+        let vp = &self.viewport;
+        [vp.map_x(t[0] * focal / w), vp.map_y(t[2] * focal / w)]
+    }
+
     /// Clip, project and append a triangle (`rasterTriA`): up to two
     /// commands. With `attr_count == 0` it is drawn in `flat`; otherwise its
     /// attributes are carried through the clip and shaded by `shader`.
@@ -265,6 +279,16 @@ mod tests {
         assert_eq!((a.x, a.y, a.q), (400.0, 350.0, f64::from(0.05f32)));
         // Scale focal / w = 0.5, then 100 px per unit: (1, 2) -> (+50, -100).
         assert_eq!((b.x, b.y), (450.0, 250.0));
+    }
+
+    #[test]
+    fn a_point_lands_where_a_segment_end_does() {
+        let p = projection();
+        assert_eq!(p.point(&[0.0; 3]), [400.0, 350.0]);
+        assert_eq!(p.point(&[1.0, 0.0, 2.0]), [450.0, 250.0]);
+        // Behind the eye, it is still placed (mirrored), not dropped.
+        let behind = p.point(&[1.0, 30.0, 0.0]);
+        assert!(behind[0] < 400.0, "{behind:?}");
     }
 
     #[test]

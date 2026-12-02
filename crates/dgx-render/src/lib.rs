@@ -13,14 +13,17 @@
 //! bit, and its palettes exactly (`tests/replay.rs`). [`Projection`] turns
 //! world-space triangles and segments into draw-list commands, clipping
 //! against the near plane; projecting C's dumped geometry reproduces its
-//! commands exactly (`tests/projection.rs`).
+//! commands exactly (`tests/projection.rs`). [`text`] draws text in an
+//! embedded bitmap font, and circles, over a finished frame.
 
 pub mod canvas;
 pub mod draw;
+mod font;
 pub mod palette;
 pub mod project;
 pub mod raster;
 pub mod shade;
+pub mod text;
 
 pub use canvas::{Band, Canvas, Rgb, rgb};
 pub use draw::{Command, DrawList, MAX_ATTRS, PALETTE_LEN, Shader, Shading, Vertex};

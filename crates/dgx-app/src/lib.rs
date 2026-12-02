@@ -12,10 +12,12 @@ pub mod mouse;
 pub mod pacing;
 pub mod script;
 pub mod state;
+pub mod title;
 #[cfg(feature = "window")]
 pub mod window;
 
 use dgx_expr::Slot;
+use dgx_plot::overlay::AXIS_LABELS;
 use dgx_plot::{Eye, Projector, Quality, Style, Surface};
 use dgx_render::palette::{self, Spec, named};
 use dgx_render::{Canvas, DrawList, Projection, Rgb, Shading, Viewport};
@@ -33,6 +35,16 @@ const SURFACE_DOMAIN: (f64, f64) = (-5.0, 5.0);
 /// The 2D interpolation segment `[a, b]` (`a`, `b` in C's `main`); `C` and
 /// `V` zoom about its middle.
 const SEGMENT: (f64, f64) = (-5.0, 5.0);
+
+/// How many canvas pixels each pixel of the font takes at display scale
+/// factor `scale`: the nearest whole number, at least 1.
+pub fn text_scale(scale: f64) -> usize {
+    if scale.is_finite() && scale >= 1.5 {
+        scale.round() as usize
+    } else {
+        1
+    }
+}
 
 /// Draws frames, and keeps what does not change between them: the sampled
 /// surface, per geometry epoch, and the palette.
@@ -52,10 +64,11 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: 3D variant 1. Everything else, and a hidden plot
-    /// (`Backspace`), is a blank frame.
+    /// Drawn so far: the title screens (variant 0) and 3D variant 1.
+    /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
+            (mode, 0) => title::draw(mode, scale, canvas),
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
         }
@@ -94,7 +107,8 @@ impl Renderer {
         });
         let eye = Eye::of(&state.camera, state.light_deg);
         let viewport = Viewport::centred(canvas.width(), canvas.height(), UNITS_PER_PX / scale);
-        let mut projector = Projector::new(Projection::new(&state.camera, viewport));
+        let projection = Projection::new(&state.camera, viewport);
+        let mut projector = Projector::new(projection);
         surface.draw(&style, &eye, palette, &mut projector);
         let list = DrawList {
             background: BACKGROUND,
@@ -105,5 +119,14 @@ impl Renderer {
             palette: Box::new(*palette),
         };
         dgx_render::render(&list, &shading, canvas);
+        if flags.axes {
+            // Over the frame, at the projected point cut to whole pixels, as
+            // C stores it in an `XPoint` (`DrawAxisLabels`).
+            let text = text_scale(scale);
+            for (name, at) in AXIS_LABELS {
+                let [x, y] = projection.point(&at);
+                canvas.draw_text(x as i64, y as i64, name, named::LIGHT_GREEN, text);
+            }
+        }
     }
 }
