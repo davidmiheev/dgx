@@ -227,9 +227,23 @@ out the exact arithmetic.
   zooming by a factor of 1. Found along the way: on X11, winit 0.30 counts a
   click twice when the wheel has no smooth-scroll valuators (XTEST, so
   xdotool and VNC servers). Decision 0002's note on the wheel is corrected.
-- [ ] **3.5 Event loop.** Coalesce motion, cap redraws at about 30 fps and carry
-  skipped redraws over, coarse frames during input and a full frame after 40 ms
-  of quiet, never left coarse.
+- [x] **3.5 Event loop.** `dgx-app::pacing::Pacer` decides, once per batch
+  of events, whether to draw and at what quality, given the time.
+  Input-driven frames are coarse while `R` is on. Frames start at least 33 ms
+  apart, and a frame asked for sooner is carried over. A coarse frame is
+  replaced by a full one once input has been quiet for 40 ms after it, even
+  if nothing else changed. The window applies every queued event, holds back
+  pointer motion so the motions queued together reach the mouse map as one
+  (as C does), and asks the pacer in `about_to_wait`. It sleeps until an
+  event or the next due frame. `DGRAPHX_TRACE=1` logs each frame's start,
+  quality and duration to stderr. The smoke script floods the window with
+  wheel clicks and checks the log: fewer frames than clicks, at least 33 ms
+  apart, coarse frames, then a full frame 40 ms after the last coarse one,
+  with the window ending on exactly the dumped frame. With `R` off, it checks
+  that the frames are all full. Differences from C: a frame asked for within
+  33 ms waits out the interval, even when no more events are queued, because
+  winit can't tell a flood from a lone key; and pointer motion with no button
+  held doesn't hold a coarse frame on screen.
 - [x] **3.6 Variant 1.** `dgx-plot::Surface` samples `z = u(x, y)` on
   [-5, 5]² once per epoch and emits triangles (stride 2 when coarse), axes,
   floor grid, floor contours and iso-curves for each frame, on `rayon`; the

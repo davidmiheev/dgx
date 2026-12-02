@@ -3,13 +3,23 @@
 //!
 //! Frames are rendered at the window's physical size, with the scene scaled
 //! by the display's scale factor, so it keeps its logical size and stays sharp
-//! on HiDPI screens. The loop sleeps until an event arrives. Keys go through
-//! [`keymap::command`], and the mouse through [`Mouse`] in logical pixels, to
-//! [`state::update`]; the frame pacing is step 3.5.
+//! on HiDPI screens. Keys go through [`keymap::command`], and the mouse
+//! through [`Mouse`] in logical pixels, to [`state::update`].
+//!
+//! The loop (step 3.5) applies every queued event, then asks the [`Pacer`]
+//! what to draw: a coarse frame while the user interacts, a full one after,
+//! about 30 a second at most. Pointer motion is coalesced: of the motions
+//! queued together, only the last reaches the mouse map, so a drag turns the
+//! view once per batch, as in C. Between frames the loop sleeps until an event
+//! arrives, or until a frame is due.
+//!
+//! With `DGRAPHX_TRACE` set (not empty), each frame prints a line to stderr:
+//! `frame <start> <coarse|full> <duration>`, in milliseconds from the start.
 
 use std::fmt;
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use std::time::Instant;
 
 use dgx_plot::Quality;
 use dgx_render::Canvas;
@@ -24,6 +34,7 @@ use winit::window::{Window, WindowId};
 use crate::Renderer;
 use crate::keymap;
 use crate::mouse::{Button, Mouse};
+use crate::pacing::{Next, Pacer};
 use crate::state::{self, AppState, Command, Redraw};
 
 /// Window title (`WND_TITLE` in C).
@@ -76,6 +87,12 @@ pub fn run(state: AppState, size: (u32, u32)) -> Result<(), Error> {
         size,
         renderer: Renderer::new(),
         mouse: Mouse::new(),
+        motion: None,
+        pacer: Pacer::new(),
+        requested: None,
+        trace: std::env::var_os("DGRAPHX_TRACE")
+            .filter(|v| !v.is_empty())
+            .map(|_| Instant::now()),
         canvas: None,
         view: None,
         error: None,
@@ -190,6 +207,14 @@ struct Shell {
     size: (u32, u32),
     renderer: Renderer,
     mouse: Mouse,
+    /// The last pointer position not yet given to the mouse map, in logical
+    /// pixels.
+    motion: Option<(f64, f64)>,
+    pacer: Pacer,
+    /// The quality the pacer asked for, until the frame is drawn.
+    requested: Option<Quality>,
+    /// With `DGRAPHX_TRACE`: when the loop started.
+    trace: Option<Instant>,
     /// The last frame, at the window's physical size.
     canvas: Option<Canvas>,
     view: Option<View>,
@@ -219,15 +244,16 @@ impl Shell {
         Ok(View { window, surface })
     }
 
-    /// Render the state at the window's size and present it.
-    fn redraw(&mut self) -> Result<(), Error> {
+    /// Render the state at the window's size and `quality`, and present it.
+    /// `false`: the window has no area, so nothing was drawn.
+    fn redraw(&mut self, quality: Quality) -> Result<bool, Error> {
         let Some(view) = &mut self.view else {
-            return Ok(());
+            return Ok(false);
         };
         let size = view.window.inner_size();
         // Minimized, or not mapped yet: nothing to draw.
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
-            return Ok(());
+            return Ok(false);
         };
         // The 2D view follows the window (SetSize in C), from Resized; and
         // here, as X11 may deliver the first redraw before any Resized.
@@ -245,8 +271,7 @@ impl Shell {
             Some(c) if (c.width(), c.height()) == (width, height) => c,
             other => other.insert(Canvas::new(width, height)),
         };
-        self.renderer
-            .render(&self.state, Quality::Full, scale, canvas);
+        self.renderer.render(&self.state, quality, scale, canvas);
         // softbuffer needs the size explicitly, and X11 can deliver the first
         // redraw before any Resized event: set it every time (free when unchanged).
         view.surface
@@ -260,7 +285,41 @@ impl Shell {
         view.window.pre_present_notify();
         buffer
             .present()
-            .map_err(|e| Error::new("cannot present the frame", e))
+            .map_err(|e| Error::new("cannot present the frame", e))?;
+        Ok(true)
+    }
+
+    /// Draw the frame the pacer asked for, or a full one if the window
+    /// system asked (an expose), and tell the pacer.
+    fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        let quality = self.requested.take().unwrap_or(Quality::Full);
+        let start = Instant::now();
+        match self.redraw(quality) {
+            Ok(drawn) => {
+                let end = Instant::now();
+                // Nothing drawn: nothing to replace later either.
+                let shown = if drawn { quality } else { Quality::Full };
+                self.pacer.drawn(shown, start, end);
+                if let (true, Some(t0)) = (drawn, self.trace) {
+                    let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+                    let name = match quality {
+                        Quality::Coarse => "coarse",
+                        Quality::Full => "full",
+                    };
+                    eprintln!("frame {:.1} {name} {:.1}", ms(start - t0), ms(end - start));
+                }
+            }
+            Err(e) => self.fail(event_loop, e),
+        }
+    }
+
+    /// Give the mouse map the last pointer position, if it has not had it.
+    fn flush_motion(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some((x, y)) = self.motion.take() {
+            if let Some(command) = self.mouse.moved(&self.state, x, y) {
+                self.apply(event_loop, command, true);
+            }
+        }
     }
 
     /// The display's scale factor (1 before the window opens).
@@ -268,14 +327,12 @@ impl Shell {
         self.view.as_ref().map_or(1.0, |v| v.window.scale_factor())
     }
 
-    fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command) {
+    /// Apply `command`; `input`: it comes from the user (a key, the mouse),
+    /// not from the window.
+    fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command, input: bool) {
         match state::update(&mut self.state, command) {
             Redraw::None => {}
-            Redraw::Frame | Redraw::Geometry => {
-                if let Some(view) = &self.view {
-                    view.window.request_redraw();
-                }
-            }
+            Redraw::Frame | Redraw::Geometry => self.pacer.changed(input, Instant::now()),
             Redraw::Quit => event_loop.exit(),
         }
     }
@@ -287,33 +344,34 @@ impl ApplicationHandler for Shell {
             return;
         }
         match self.open(event_loop) {
-            Ok(view) => self.view = Some(view),
+            Ok(view) => {
+                self.view = Some(view);
+                // The first frame.
+                self.pacer.changed(false, Instant::now());
+            }
             Err(e) => self.fail(event_loop, e),
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Motion waits for the next event or the end of the batch, so the
+        // motions queued together reach the mouse map as one.
+        if !matches!(event, WindowEvent::CursorMoved { .. }) {
+            self.flush_motion(event_loop);
+        }
         match event {
-            WindowEvent::CloseRequested => self.apply(event_loop, Command::Quit),
+            WindowEvent::CloseRequested => self.apply(event_loop, Command::Quit, false),
             WindowEvent::Resized(size) => {
                 if let Some(view) = &self.view {
                     let (width, height) = logical(size, view.window.scale_factor());
                     if width > 0.0 && height > 0.0 {
                         // Before any key that follows it, as in C.
-                        self.apply(event_loop, Command::Resize { width, height });
+                        self.apply(event_loop, Command::Resize { width, height }, false);
                     }
                 }
             }
-            WindowEvent::ScaleFactorChanged { .. } => {
-                if let Some(view) = &self.view {
-                    view.window.request_redraw();
-                }
-            }
-            WindowEvent::RedrawRequested => {
-                if let Err(e) = self.redraw() {
-                    self.fail(event_loop, e);
-                }
-            }
+            WindowEvent::ScaleFactorChanged { .. } => self.pacer.changed(false, Instant::now()),
+            WindowEvent::RedrawRequested => self.frame(event_loop),
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -324,6 +382,8 @@ impl ApplicationHandler for Shell {
                     },
                 ..
             } => {
+                // Any key counts as input, as in C.
+                self.pacer.input(Instant::now());
                 let Some(key) = keymap_key(&logical_key) else {
                     return;
                 };
@@ -333,20 +393,18 @@ impl ApplicationHandler for Shell {
                     return;
                 }
                 if let Some(command) = keymap::command(&self.state, key) {
-                    self.apply(event_loop, command);
+                    self.apply(event_loop, command, true);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let (x, y) = logical_position(position, self.scale());
-                if let Some(command) = self.mouse.moved(&self.state, x, y) {
-                    self.apply(event_loop, command);
-                }
+                self.motion = Some(logical_position(position, self.scale()));
             }
             WindowEvent::CursorLeft { .. } => self.mouse.left(),
             WindowEvent::MouseInput { state, button, .. } => {
                 let Some(button) = mouse_button(button) else {
                     return;
                 };
+                self.pacer.input(Instant::now());
                 match state {
                     ElementState::Pressed => self.mouse.press(button),
                     ElementState::Released => self.mouse.release(button),
@@ -357,17 +415,37 @@ impl ApplicationHandler for Shell {
             // servers): one for the press of button 4 or 5, one for the
             // release. Wheels with them (libinput) give one.
             WindowEvent::MouseWheel { delta, .. } => {
+                self.pacer.input(Instant::now());
                 self.mouse.scroll(wheel_clicks(delta, self.scale()));
                 // One click at a time: a 2D click zooms about the middle of
                 // the window as the click before left it.
                 while let Some(command) = self.mouse.wheel_command(&self.state) {
-                    self.apply(event_loop, command);
+                    self.apply(event_loop, command, true);
                 }
             }
             // The release may go to another window.
             WindowEvent::Focused(false) => self.mouse.release_all(),
             _ => {}
         }
+    }
+
+    /// The batch is done: draw, or sleep until the next frame is due or an
+    /// event comes.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.flush_motion(event_loop);
+        let Some(view) = &self.view else {
+            return;
+        };
+        let flow = match self.pacer.next(Instant::now(), self.state.flags.refine) {
+            Next::Draw(quality) => {
+                self.requested = Some(quality);
+                view.window.request_redraw();
+                ControlFlow::Wait
+            }
+            Next::WaitUntil(due) => ControlFlow::WaitUntil(due),
+            Next::Wait => ControlFlow::Wait,
+        };
+        event_loop.set_control_flow(flow);
     }
 }
 

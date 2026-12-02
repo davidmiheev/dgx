@@ -69,7 +69,9 @@ with status 1 and says why. `--dump` needs none of them, and building
 `dgx-app` without its `window` feature leaves them out.
 
 `scripts/window-smoke.sh` drives the window on an X server and compares it
-with `--dump`, pixel for pixel:
+with `--dump`, pixel for pixel. It also checks the frame pacing from the
+lines `DGRAPHX_TRACE=1` makes the window print to stderr, one per frame:
+`frame <start> <coarse|full> <duration>`, in milliseconds.
 
 ```sh
 xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgraphx

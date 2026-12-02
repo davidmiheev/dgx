@@ -9,6 +9,7 @@
 
 pub mod keymap;
 pub mod mouse;
+pub mod pacing;
 pub mod script;
 pub mod state;
 #[cfg(feature = "window")]
