@@ -198,7 +198,7 @@ out the exact arithmetic.
   what C resets. `dgx-app/tests/golden_state.rs` replays C's whole scene script
   through the keymap and matches every scene's state, the 2D view bit for bit
   and the camera as in 1.1 (`drag`/`scroll` lines through stand-ins for the
-  mouse map, 3.4). DGraphX gained four scenes the replay needed: light mode,
+  mouse map, replaced in 3.4). DGraphX gained four scenes the replay needed: light mode,
   hidden plot, and zooms of an off-centre 2D window by key, wheel and
   right-drag; the image test covers the first two. Dropped C quirks, recorded
   in the plan: presses between two redraws counting once and keys on the title
@@ -206,8 +206,27 @@ out the exact arithmetic.
   height. `--keys` presses keys before the first frame (also with `--dump`),
   and the smoke script checks keys typed into the window against it. The
   plan's 2D row gained `x` (grid lines), missing until now. `i` is 3.8.
-- [ ] **3.4 Mouse and camera modes.** Trackball drag, right-drag distance, wheel
-  zoom; add a turntable mode and decide the default.
+- [x] **3.4 Mouse and camera modes.** `dgx-app::mouse`: `Mouse` follows the
+  buttons and the cursor, in logical pixels, and gives C's commands. In 3D a
+  left-drag turns the view, and a right-drag or the wheel changes the camera
+  distance. In 2D a left-drag pans, and a right-drag or the wheel zooms about
+  the middle of the window. `dgx-math::Camera` gained `turntable`
+  (horizontal drags turn the scene about its `z` axis; the tilt stops at the
+  top and bottom views) beside C's `trackball`. The turntable is the default
+  and `t` switches ([decision 0003](decisions/0003-camera-mode.md): a 100 px
+  loop leaves the trackball's view turned 14°, the turntable's not at all).
+  `dgx-app::script` plays C's scene scripts through the keymap and the mouse.
+  `tests/golden_state.rs` replays C's drags and wheel clicks through it, with
+  the trackball, and `dgraphx --script <file>` plays one before the first
+  frame. The window passes on the cursor, the buttons and the wheel (in
+  lines, or in touchpad pixels at 20 logical pixels a click); losing focus
+  ends a drag. The smoke script checks a drag in each mode, a right-drag with
+  the wheel, and a drag at scale 2 against `--dump --script`. Dropped C
+  quirks, recorded in the plan: the mouse moving the next plot from the title
+  screen; any button's release ending a drag; a sideways 2D right-drag
+  zooming by a factor of 1. Found along the way: on X11, winit 0.30 counts a
+  click twice when the wheel has no smooth-scroll valuators (XTEST, so
+  xdotool and VNC servers). Decision 0002's note on the wheel is corrected.
 - [ ] **3.5 Event loop.** Coalesce motion, cap redraws at about 30 fps and carry
   skipped redraws over, coarse frames during input and a full frame after 40 ms
   of quiet, never left coarse.
@@ -271,8 +290,8 @@ backend ([`GPU.md`](GPU.md)).
 | Decision | Settled in | Recorded in |
 |---|---|---|
 | Expression engine | 1.4 | `docs/decisions/0001-expression-engine.md` |
-| `winit` + `softbuffer` or `minifb` | 3.1 | `docs/decisions/` |
-| Default camera mode: trackball or turntable | 3.4 | `docs/decisions/` |
+| `winit` + `softbuffer` or `minifb` | 3.1 | `docs/decisions/0002-window-library.md` |
+| Default camera mode: trackball or turntable | 3.4 | `docs/decisions/0003-camera-mode.md` |
 | Whether variant 1 also draws `v` and `w` | 3.6 | the checklist |
 | CLI flags or in-app settings at start-up | 4.7 | `docs/decisions/` |
 | GPU backend, yes or no | after 4.8 | [`GPU.md`](GPU.md), step G0 |

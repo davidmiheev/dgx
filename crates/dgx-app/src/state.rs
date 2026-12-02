@@ -52,6 +52,17 @@ pub enum ArrowTarget {
     Screen,
 }
 
+/// How a left-drag turns the 3D view (decision 0003 in `docs/decisions/`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraMode {
+    /// Spin about the plot's vertical, tilt between the top and bottom views;
+    /// the plot stays upright ([`Camera::turntable`]). The default.
+    #[default]
+    Turntable,
+    /// Turn about the screen axes, as C does ([`Camera::trackball`]).
+    Trackball,
+}
+
 /// Where the 2D interpolation nodes go (`mode` in C).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Spacing {
@@ -121,6 +132,9 @@ pub struct AppState {
     pub camera: Camera,
     /// World axis for keyboard rotation (`key_7`); the C version starts with Z.
     pub rotation_axis: Axis,
+    /// How a left-drag turns the view (`t`; not in C, which has the
+    /// trackball only). `Ctrl` keeps it.
+    pub camera_mode: CameraMode,
     /// What `Up`/`Down` move in 3D.
     pub arrow_target: ArrowTarget,
     /// `Left`/`Right` turn the light instead of the plot, while lit (`l`,
@@ -162,6 +176,7 @@ impl Default for AppState {
             variant: 0,
             camera: Camera::initial(),
             rotation_axis: Axis::Z,
+            camera_mode: CameraMode::default(),
             arrow_target: ArrowTarget::default(),
             light_mode: false,
             light_deg: 0,
@@ -205,13 +220,22 @@ pub enum Command {
         /// +1 or -1, as `mode` in C.
         dir: i8,
     },
-    /// Trackball drag by a pixel delta.
-    Drag {
+    /// Trackball drag by a pixel delta ([`Camera::trackball`]).
+    Trackball {
         /// Horizontal delta in pixels.
         dx: f64,
         /// Vertical delta in pixels.
         dy: f64,
     },
+    /// Turntable drag by a pixel delta ([`Camera::turntable`]).
+    Turntable {
+        /// Horizontal delta in pixels.
+        dx: f64,
+        /// Vertical delta in pixels.
+        dy: f64,
+    },
+    /// Switch left-drags between turntable and trackball.
+    ToggleCameraMode,
     /// Change the camera distance (the screen moves with the camera).
     Distance(f64),
     /// Change the screen distance (zoom).
@@ -352,9 +376,20 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             state.camera.rotate_world(state.rotation_axis, angle);
             Redraw::Frame
         }
-        Command::Drag { dx, dy } => {
-            state.camera.drag(dx, dy);
+        Command::Trackball { dx, dy } => {
+            state.camera.trackball(dx, dy);
             Redraw::Frame
+        }
+        Command::Turntable { dx, dy } => {
+            state.camera.turntable(dx, dy);
+            Redraw::Frame
+        }
+        Command::ToggleCameraMode => {
+            state.camera_mode = match state.camera_mode {
+                CameraMode::Turntable => CameraMode::Trackball,
+                CameraMode::Trackball => CameraMode::Turntable,
+            };
+            Redraw::None
         }
         Command::Distance(delta) => {
             state.camera.change_camera_pos(delta);
@@ -492,10 +527,11 @@ mod tests {
         let mut state = AppState::default();
         update(&mut state, Command::SelectVariant(3));
         let changes = [
-            Command::Drag {
+            Command::Trackball {
                 dx: 40.0,
                 dy: -15.0,
             },
+            Command::ToggleCameraMode,
             Command::SelectAxis(Axis::X),
             Command::ToggleLightMode,
             Command::TurnLight { dir: 1 },
@@ -533,6 +569,7 @@ mod tests {
             (1, 7, 2, 11)
         );
         assert_eq!(state.arrow_target, ArrowTarget::Screen);
+        assert_eq!(state.camera_mode, CameraMode::Trackball);
         update(&mut state, Command::ToggleMode);
         assert!(state.flags.lit, "3D: lit again");
     }
@@ -542,7 +579,8 @@ mod tests {
         let mut state = AppState::default();
         for command in [
             Command::RotateWorld { dir: -1 },
-            Command::Drag { dx: 1.0, dy: 2.0 },
+            Command::Trackball { dx: 1.0, dy: 2.0 },
+            Command::Turntable { dx: 1.0, dy: 2.0 },
             Command::Distance(1.0),
             Command::Zoom(-0.5),
             Command::TurnLight { dir: -1 },

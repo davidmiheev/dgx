@@ -2,11 +2,14 @@
 //! window.
 //!
 //! The window (`window`, behind the default `window` feature) maps input to
-//! [`state::Command`]s ([`keymap`] for keys), calls [`state::update`] and
-//! presents what a [`Renderer`] draws. Library crates never depend on windowing crates; only
+//! [`state::Command`]s ([`keymap`] for keys, [`mouse`] for the mouse), calls
+//! [`state::update`] and presents what a [`Renderer`] draws. [`script`] plays
+//! the C version's scene scripts through the same maps. Library crates never depend on windowing crates; only
 //! this one does.
 
 pub mod keymap;
+pub mod mouse;
+pub mod script;
 pub mod state;
 #[cfg(feature = "window")]
 pub mod window;

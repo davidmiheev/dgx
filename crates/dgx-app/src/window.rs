@@ -4,8 +4,8 @@
 //! Frames are rendered at the window's physical size, with the scene scaled
 //! by the display's scale factor, so it keeps its logical size and stays sharp
 //! on HiDPI screens. The loop sleeps until an event arrives. Keys go through
-//! [`keymap::command`] to [`state::update`]; the mouse and the frame pacing
-//! are steps 3.4 and 3.5.
+//! [`keymap::command`], and the mouse through [`Mouse`] in logical pixels, to
+//! [`state::update`]; the frame pacing is step 3.5.
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -15,14 +15,15 @@ use dgx_plot::Quality;
 use dgx_render::Canvas;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::Renderer;
 use crate::keymap;
+use crate::mouse::{Button, Mouse};
 use crate::state::{self, AppState, Command, Redraw};
 
 /// Window title (`WND_TITLE` in C).
@@ -30,6 +31,9 @@ pub const TITLE: &str = "DGraphX";
 
 /// Smallest window, in logical pixels (`WND_MIN_WDT`, `WND_MIN_HGT` in C).
 pub const MIN_SIZE: (u32, u32) = (50, 50);
+
+/// Logical pixels of touchpad scrolling per wheel click.
+pub const PIXELS_PER_CLICK: f64 = 20.0;
 
 /// Why the window could not be shown, or stopped.
 #[derive(Debug)]
@@ -71,6 +75,7 @@ pub fn run(state: AppState, size: (u32, u32)) -> Result<(), Error> {
         state,
         size,
         renderer: Renderer::new(),
+        mouse: Mouse::new(),
         canvas: None,
         view: None,
         error: None,
@@ -142,10 +147,35 @@ pub fn keymap_key(key: &Key) -> Option<keymap::Key> {
     })
 }
 
+/// The mouse map's button for a winit button, if it has one.
+pub fn mouse_button(button: MouseButton) -> Option<Button> {
+    match button {
+        MouseButton::Left => Some(Button::Left),
+        MouseButton::Middle => Some(Button::Middle),
+        MouseButton::Right => Some(Button::Right),
+        _ => None,
+    }
+}
+
+/// Wheel clicks for a winit scroll, positive up (away from the user):
+/// touchpads scroll in pixels, [`PIXELS_PER_CLICK`] logical pixels a click.
+pub fn wheel_clicks(delta: MouseScrollDelta, scale: f64) -> f64 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+        MouseScrollDelta::PixelDelta(p) => p.to_logical::<f64>(scale).y / PIXELS_PER_CLICK,
+    }
+}
+
 /// `physical` in logical pixels at `scale`.
 fn logical(physical: PhysicalSize<u32>, scale: f64) -> (f64, f64) {
     let size: LogicalSize<f64> = physical.to_logical(scale);
     (size.width, size.height)
+}
+
+/// `position` in logical pixels at `scale`.
+fn logical_position(position: PhysicalPosition<f64>, scale: f64) -> (f64, f64) {
+    let p = position.to_logical::<f64>(scale);
+    (p.x, p.y)
 }
 
 /// The window and what presents to it.
@@ -159,6 +189,7 @@ struct Shell {
     /// Size to open the window at, in logical pixels.
     size: (u32, u32),
     renderer: Renderer,
+    mouse: Mouse,
     /// The last frame, at the window's physical size.
     canvas: Option<Canvas>,
     view: Option<View>,
@@ -232,6 +263,11 @@ impl Shell {
             .map_err(|e| Error::new("cannot present the frame", e))
     }
 
+    /// The display's scale factor (1 before the window opens).
+    fn scale(&self) -> f64 {
+        self.view.as_ref().map_or(1.0, |v| v.window.scale_factor())
+    }
+
     fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command) {
         match state::update(&mut self.state, command) {
             Redraw::None => {}
@@ -300,6 +336,36 @@ impl ApplicationHandler for Shell {
                     self.apply(event_loop, command);
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                let (x, y) = logical_position(position, self.scale());
+                if let Some(command) = self.mouse.moved(&self.state, x, y) {
+                    self.apply(event_loop, command);
+                }
+            }
+            WindowEvent::CursorLeft { .. } => self.mouse.left(),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let Some(button) = mouse_button(button) else {
+                    return;
+                };
+                match state {
+                    ElementState::Pressed => self.mouse.press(button),
+                    ElementState::Released => self.mouse.release(button),
+                }
+            }
+            // On X11, winit 0.30 gives two events for a click of a wheel
+            // without smooth-scroll valuators (XTEST, so xdotool and VNC
+            // servers): one for the press of button 4 or 5, one for the
+            // release. Wheels with them (libinput) give one.
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.mouse.scroll(wheel_clicks(delta, self.scale()));
+                // One click at a time: a 2D click zooms about the middle of
+                // the window as the click before left it.
+                while let Some(command) = self.mouse.wheel_command(&self.state) {
+                    self.apply(event_loop, command);
+                }
+            }
+            // The release may go to another window.
+            WindowEvent::Focused(false) => self.mouse.release_all(),
             _ => {}
         }
     }
@@ -344,6 +410,21 @@ mod tests {
         for (winit, expected) in table {
             assert_eq!(keymap_key(&winit), expected, "{winit:?}");
         }
+    }
+
+    #[test]
+    fn winit_mouse_input_reaches_the_mouse_map() {
+        assert_eq!(mouse_button(MouseButton::Left), Some(Button::Left));
+        assert_eq!(mouse_button(MouseButton::Middle), Some(Button::Middle));
+        assert_eq!(mouse_button(MouseButton::Right), Some(Button::Right));
+        assert_eq!(mouse_button(MouseButton::Back), None);
+        assert_eq!(mouse_button(MouseButton::Other(9)), None);
+        let line = MouseScrollDelta::LineDelta(0.0, -2.0);
+        assert_eq!(wheel_clicks(line, 2.0), -2.0);
+        let pixels = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 80.0));
+        assert_eq!(wheel_clicks(pixels, 2.0), 2.0);
+        let p = logical_position(PhysicalPosition::new(120.0, 7.0), 2.0);
+        assert_eq!(p, (60.0, 3.5));
     }
 
     #[test]

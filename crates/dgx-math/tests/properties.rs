@@ -11,6 +11,7 @@ enum Move {
     World(Axis, f64),
     Screen(Axis, f64),
     Drag(f64, f64),
+    Turntable(f64, f64),
     Distance(f64),
     Zoom(f64),
 }
@@ -24,6 +25,7 @@ fn a_move() -> impl Strategy<Value = Move> {
         (axis(), -PI..PI).prop_map(|(a, t)| Move::World(a, t)),
         (axis(), -PI..PI).prop_map(|(a, t)| Move::Screen(a, t)),
         (-500.0..500.0, -500.0..500.0).prop_map(|(x, y)| Move::Drag(x, y)),
+        (-500.0..500.0, -500.0..500.0).prop_map(|(x, y)| Move::Turntable(x, y)),
         (-1.0..1.0).prop_map(Move::Distance),
         (-1.0..1.0).prop_map(Move::Zoom),
     ]
@@ -38,7 +40,8 @@ fn camera() -> impl Strategy<Value = Camera> {
             match m {
                 Move::World(a, t) => camera.rotate_world(a, t),
                 Move::Screen(a, t) => camera.rotate_screen(a, t),
-                Move::Drag(x, y) => camera.drag(x, y),
+                Move::Drag(x, y) => camera.trackball(x, y),
+                Move::Turntable(x, y) => camera.turntable(x, y),
                 Move::Distance(d) => camera.change_camera_pos(d),
                 Move::Zoom(d) => camera.change_screen_pos(d),
             }
@@ -80,6 +83,18 @@ proptest! {
             camera.rotate_screen(axis, -t);
         }
         prop_assert!(camera.rotation().abs_diff_eq(before, 1e-12));
+    }
+
+    #[test]
+    fn the_turntable_keeps_the_plot_upright(
+        drags in prop::collection::vec((-500.0..500.0, -500.0..500.0), 0..200)
+    ) {
+        let mut camera = Camera::initial();
+        for (dx, dy) in drags {
+            camera.turntable(dx, dy);
+            prop_assert!(camera.roll().abs() < 1e-9, "roll {}", camera.roll());
+            prop_assert!(camera.tilt().abs() <= dgx_math::camera::TILT_LIMIT + 1e-9);
+        }
     }
 
     #[test]

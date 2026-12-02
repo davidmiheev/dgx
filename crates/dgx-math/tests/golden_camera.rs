@@ -71,7 +71,7 @@ fn key_rotations(camera: &mut Camera) {
 /// `drag 1 400 350 60 -24 3`: three motion events of (20, -8) pixels.
 fn trackball_drag(camera: &mut Camera) {
     for _ in 0..3 {
-        camera.drag(20.0, -8.0);
+        camera.trackball(20.0, -8.0);
     }
 }
 

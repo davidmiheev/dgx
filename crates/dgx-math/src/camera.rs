@@ -7,6 +7,12 @@
 //!
 //! Unlike C, the rotation is re-orthonormalized after every update, so it does
 //! not drift over many mouse drags.
+//!
+//! A mouse drag turns the view in one of two ways: [`Camera::trackball`], as
+//! C does, or [`Camera::turntable`], which keeps the plot upright (decision
+//! 0003 in `docs/decisions/`).
+
+use std::f64::consts::FRAC_PI_2;
 
 use glam::{DMat3, DVec2, DVec3};
 
@@ -15,6 +21,10 @@ pub const KEY_STEP_DEG: f64 = 1.7;
 
 /// Rotation per pixel of mouse drag, in radians (`RotateDrag` in `DX.c`).
 pub const DRAG_RAD_PER_PX: f64 = 0.005;
+
+/// The turntable tilts the plot no further than the top and bottom views: the
+/// world z axis pointing straight at the eye, or straight away from it.
+pub const TILT_LIMIT: f64 = FRAC_PI_2;
 
 /// Distance of the near plane in front of the screen plane (`NEAR_EPS` in `DX.c`).
 pub const NEAR_EPS: f64 = 0.1;
@@ -154,10 +164,50 @@ impl Camera {
     }
 
     /// Trackball drag by `(dx, dy)` pixels (`RotateDrag` in C): vertical drag
-    /// about the screen-right axis, horizontal drag about the screen-vertical axis.
-    pub fn drag(&mut self, dx: f64, dy: f64) {
+    /// about the screen-right axis, horizontal drag about the screen-vertical
+    /// axis. Any orientation can be reached, and drags add roll: a drag that
+    /// ends where it started leaves the view turned.
+    pub fn trackball(&mut self, dx: f64, dy: f64) {
         self.rotate_screen(Axis::X, dy * DRAG_RAD_PER_PX);
         self.rotate_screen(Axis::Z, -dx * DRAG_RAD_PER_PX);
+    }
+
+    /// Turntable drag by `(dx, dy)` pixels: horizontal drag spins the plot
+    /// about its own vertical, the world z axis; vertical drag tilts it about
+    /// the screen-right axis, as the trackball does, but only as far as the
+    /// top and bottom views ([`TILT_LIMIT`]). Neither adds roll, so a drag
+    /// that ends where it started, without reaching a limit, leaves the view
+    /// as it was.
+    ///
+    /// Horizontal drags turn the plot the same way as the trackball's, and
+    /// vertical drags exactly as the trackball's. From a view tilted past a
+    /// limit (keyboard rotations can do that), tilting is free until the view
+    /// is back within the limits.
+    pub fn turntable(&mut self, dx: f64, dy: f64) {
+        let tilt = self.tilt();
+        let mut angle = dy * DRAG_RAD_PER_PX;
+        // Rounding can put a view at a limit just past it.
+        if tilt.abs() <= TILT_LIMIT + 1e-9 {
+            angle = (tilt + angle).clamp(-TILT_LIMIT, TILT_LIMIT) - tilt;
+        }
+        self.rotate_screen(Axis::X, angle);
+        self.rotate_world(Axis::Z, -dx * DRAG_RAD_PER_PX);
+    }
+
+    /// How far the world z axis leans towards the eye, in radians: 0 when it
+    /// points up the screen (a side view), π/2 when it points at the eye (the
+    /// top view), -π/2 for the bottom view. A screen-right rotation by `a`
+    /// adds `a`.
+    pub fn tilt(&self) -> f64 {
+        let up = self.rotation * DVec3::Z;
+        up.y.atan2(up.z)
+    }
+
+    /// How far the world z axis leans sideways on the screen, in radians: 0
+    /// when it points straight up the screen (or at the eye).
+    pub fn roll(&self) -> f64 {
+        let up = self.rotation * DVec3::Z;
+        up.x.atan2(up.y.hypot(up.z))
     }
 
     /// Distance from the eye to the screen, the scale of the perspective divide.
@@ -290,6 +340,90 @@ mod tests {
             assert_eq!(camera.screen_pos(), 5.0);
             assert_eq!(camera.focal(), 2.0);
         }
+    }
+
+    #[test]
+    fn the_start_up_view_looks_from_35_degrees_above() {
+        let camera = Camera::initial();
+        assert!((camera.tilt() - 35f64.to_radians()).abs() < EPS);
+        assert!(camera.roll().abs() < EPS);
+    }
+
+    /// A square loop of `side` pixels: right, down, left, up.
+    fn square(drag: fn(&mut Camera, f64, f64), camera: &mut Camera, side: f64) {
+        for (dx, dy) in [(side, 0.0), (0.0, side), (-side, 0.0), (0.0, -side)] {
+            for _ in 0..10 {
+                drag(camera, dx / 10.0, dy / 10.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_turntable_loop_comes_back() {
+        let mut camera = Camera::initial();
+        square(Camera::turntable, &mut camera, 100.0);
+        assert_mat_eq(camera.rotation(), Camera::initial().rotation(), 1e-12);
+    }
+
+    #[test]
+    fn a_trackball_loop_leaves_the_view_turned() {
+        let mut camera = Camera::initial();
+        square(Camera::trackball, &mut camera, 100.0);
+        // About the loop's area times the rate squared: 1e4 * 0.005² = 0.25 rad.
+        let turned = (camera.rotation().transpose() * Camera::initial().rotation())
+            .to_cols_array()
+            .iter()
+            .step_by(4)
+            .sum::<f64>();
+        let angle = ((turned - 1.0) / 2.0).acos();
+        assert!((0.2..0.3).contains(&angle), "{angle}");
+    }
+
+    #[test]
+    fn the_turntable_never_rolls() {
+        let mut camera = Camera::initial();
+        for (dx, dy) in [(40.0, 7.0), (-13.0, 90.0), (250.0, -300.0), (5.0, 5.0)] {
+            camera.turntable(dx, dy);
+            assert!(camera.roll().abs() < EPS, "{}", camera.roll());
+        }
+        // The trackball does.
+        camera.trackball(40.0, 30.0);
+        assert!(camera.roll().abs() > 0.01);
+    }
+
+    #[test]
+    fn the_turntable_stops_at_the_top_and_bottom_views() {
+        let mut camera = Camera::initial();
+        camera.turntable(0.0, 1000.0);
+        assert!((camera.tilt() - TILT_LIMIT).abs() < EPS);
+        camera.turntable(30.0, 50.0);
+        assert!((camera.tilt() - TILT_LIMIT).abs() < EPS, "stays at the top");
+        camera.turntable(0.0, -2000.0);
+        assert!((camera.tilt() + TILT_LIMIT).abs() < EPS);
+    }
+
+    #[test]
+    fn the_turntable_tilts_like_the_trackball() {
+        let (mut turntable, mut trackball) = (Camera::initial(), Camera::initial());
+        turntable.turntable(0.0, 37.0);
+        trackball.trackball(0.0, 37.0);
+        assert_mat_eq(turntable.rotation(), trackball.rotation(), EPS);
+        // Seen from the side, horizontal drags agree too.
+        let mut side = Camera::new(20.0, 10.0);
+        let mut other = side.clone();
+        side.turntable(25.0, 0.0);
+        other.trackball(25.0, 0.0);
+        assert_mat_eq(side.rotation(), other.rotation(), EPS);
+    }
+
+    #[test]
+    fn past_a_limit_the_turntable_tilts_freely_back() {
+        let mut camera = Camera::initial();
+        camera.rotate_screen(Axis::X, 2.0);
+        let tilt = camera.tilt();
+        assert!(tilt > TILT_LIMIT);
+        camera.turntable(0.0, -20.0);
+        assert!((camera.tilt() - (tilt - 0.1)).abs() < EPS);
     }
 
     #[test]

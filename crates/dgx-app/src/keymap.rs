@@ -17,7 +17,9 @@
 //!   Here `Left`/`Right` turn the light only while the plot is lit.
 //!
 //! The rest is as in C: letters work in either case except `L`/`l`; `Ctrl`
-//! switches 2D/3D when pressed, on its own or with another key.
+//! switches 2D/3D when pressed, on its own or with another key. One key is
+//! new: `t` switches left-drags in 3D between turntable and C's trackball
+//! (decision 0003).
 
 use crate::SEGMENT;
 use crate::state::{AppState, ArrowTarget, Command, Flag, Mode, Spacing};
@@ -129,6 +131,8 @@ fn three_d(state: &AppState, key: Key) -> Option<Command> {
         Key::Char('z' | 'Z') => Command::SelectAxis(Axis::Z),
         Key::Char('L') => Command::Toggle(Flag::Lit),
         Key::Char('l') if state.flags.lit => Command::ToggleLightMode,
+        // Not in C: the turntable is new (decision 0003).
+        Key::Char('t' | 'T') => Command::ToggleCameraMode,
         // Nothing to move on the title screen.
         _ if state.variant == 0 => return None,
         Key::Right if turn_light => Command::TurnLight { dir: 1 },
@@ -297,6 +301,17 @@ mod tests {
             command(&state, Key::Left),
             Some(Command::TurnLight { dir: -1 })
         );
+    }
+
+    #[test]
+    fn t_switches_the_camera_mode_in_3d() {
+        use crate::state::CameraMode;
+        let mut state = AppState::default();
+        assert_eq!(state.camera_mode, CameraMode::Turntable);
+        press(&mut state, "t");
+        assert_eq!(state.camera_mode, CameraMode::Trackball);
+        press(&mut state, "T Control_L t");
+        assert_eq!(state.camera_mode, CameraMode::Turntable, "nothing in 2D");
     }
 
     #[test]

@@ -116,7 +116,7 @@ impl Scene {
             Input::Rotate(dir) => self
                 .camera
                 .rotate_world(Axis::Z, f64::from(dir) * KEY_STEP_DEG.to_radians()),
-            Input::Drag(dx, dy) => self.camera.drag(dx, dy),
+            Input::Drag(dx, dy) => self.camera.trackball(dx, dy),
             Input::Wheel(steps) => self.camera.change_camera_pos(-0.5 * steps),
         }
     }

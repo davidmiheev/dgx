@@ -15,7 +15,7 @@ machines.
 ## Status
 
 Phase 3. The window opens, shows 3D variant 1 and takes the C version's keys
-([below](#keys)). The other variants, the mouse, text and the expression
+and mouse ([below](#keys)). The other variants, text and the expression
 editor come next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
@@ -56,6 +56,7 @@ Needs Rust 1.85 or newer. Building needs no system libraries.
 cargo run --release -p dgx-app -- --variant 1             # the window, on 3D variant 1
 cargo run -p dgx-app -- --dump frame.png --variant 1      # the same frame, headless
 cargo run -p dgx-app -- --dump frame.png --variant 1 --keys "x Right Right L"   # after some keys
+cargo run -p dgx-app -- --dump frame.png --variant 1 --script scene.txt          # after a scene script
 cargo test --workspace
 ```
 
@@ -76,7 +77,7 @@ xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgr
 
 ## Keys
 
-As in the C version. `--keys` presses keys before the first frame, by their
+As in the C version, plus `t`. `--keys` presses keys before the first frame, by their
 X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`, `x`).
 
 | Key | 3D | 2D |
@@ -89,10 +90,35 @@ X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`, `x`).
 | `C` `V` | camera distance | zoom |
 | `Enter` | axes | node markers |
 | `L`, `P`, `G`, `R` | colour by height, Phong shading, floor grid, coarse frames while moving | |
+| `t` | left-drags turn the view as a turntable (the default) or as C's trackball | |
 | `n` `b`, `8` `9`, `x` | | more/fewer nodes, uniform/Chebyshev nodes, grid lines (`y`/`z` hide them) |
 | `Backspace`, `Tab`, `+` `-` | hide the plot, next coefficient, solver grid size | the same; `Tab` picks the equation of variant 5 |
 
 `i` (edit an expression) comes with the in-window editor.
+
+## Mouse
+
+| | 3D | 2D |
+|---|---|---|
+| left-drag | turn the view | pan |
+| right-drag | camera distance | zoom about the middle of the window |
+| wheel | camera distance | zoom about the middle of the window |
+
+In 3D, a left-drag works as a turntable: a horizontal drag turns the scene
+about its vertical axis, and a vertical drag tilts the view, stopping at the
+top and bottom views, so the plot stays upright. `t` switches to the C
+version's trackball, which turns the view about the screen's axes
+([decision 0003](docs/decisions/0003-camera-mode.md)).
+
+`--script <file>` plays a scene script before the first frame, in the C
+version's format (`DGraphX/dump.c`): one step per line, with `#` comments.
+
+```text
+key 1                     # a key, by its X keysym name, with an optional count
+key Right 30
+drag 1 400 350 60 -24 3   # button 1-3, press at (400, 350), move by (60, -24) in 3 steps
+scroll up 3               # wheel clicks, up or down
+```
 
 ## Licence
 
