@@ -274,8 +274,28 @@ out the exact arithmetic.
   pixel for pixel (`dgx-app/tests/golden_images.rs`). The smoke script starts
   on the title screen at scale 1 and 2. A scalable font, for other sizes and
   non-ASCII text, can come with Phase 5.
-- [ ] **3.8 In-window expression editor.** A one-line field drawn on the canvas;
-  shows the error position and keeps the previous expression on error.
+- [x] **3.8 In-window expression editor.** `dgx-app::editor`: `i` opens a
+  field at the bottom of the window on the expression the screen shows (the
+  title screens: `u` in 3D, `f` in 2D; the solver variants: `iters`). While it
+  is open it takes every key: printable ASCII types, the arrows, `Home`,
+  `End`, `Backspace` and `Delete` edit, `Up`/`Down` go through the ten
+  expressions and `iters` in C's order. `Enter` compiles the text. If it
+  compiles, it replaces the expression (new epoch, the surface is sampled
+  again) and the field closes. If not, the field stays open with the
+  character at the error position marked in red and the message below it,
+  and the plot keeps the previous expression. `Esc` changes nothing, and
+  neither does blank or unchanged text (C cancels blank text too). `iters`
+  must be a whole number from 1 to `INT_MAX`; C's `atoi` takes `12abc` as 12.
+  The state gained `max_iter`, compared with C's dumps at every scene. The
+  window types what the platform composes (`KeyEvent::text`: Shift, AltGr,
+  dead keys; Ctrl+letter types nothing), and redraws the field at full
+  quality (`Redraw::Overlay`). Long text scrolls half a field at a time to
+  keep the cursor in view. Scripts gained `type <text>`. The title screens'
+  `i` line now says the editor is in the window; the image test masks that
+  line, and the rest still matches C pixel for pixel. The smoke script
+  types an expression with a parenthesis missing through XTEST, checks the
+  marked error and the unchanged surface, then fixes it and checks the new
+  surface, each against `--dump --script`.
 
 *Exit:* the variant-1, keyboard, mouse and behaviour rows of the checklist pass.
 

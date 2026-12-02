@@ -3,10 +3,12 @@
 //!
 //! The window (`window`, behind the default `window` feature) maps input to
 //! [`state::Command`]s ([`keymap`] for keys, [`mouse`] for the mouse), calls
-//! [`state::update`] and presents what a [`Renderer`] draws. [`script`] plays
+//! [`state::update`] and presents what a [`Renderer`] draws: the plot, the
+//! [`title`] screens, and the expression [`editor`] over them. [`script`] plays
 //! the C version's scene scripts through the same maps. Library crates never depend on windowing crates; only
 //! this one does.
 
+pub mod editor;
 pub mod keymap;
 pub mod mouse;
 pub mod pacing;
@@ -66,11 +68,15 @@ impl Renderer {
     ///
     /// Drawn so far: the title screens (variant 0) and 3D variant 1.
     /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
+    /// The expression editor, while open, goes over the bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
             (mode, 0) => title::draw(mode, scale, canvas),
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
+        }
+        if let Some(editor) = &state.editor {
+            editor::draw(editor, scale, canvas);
         }
     }
 

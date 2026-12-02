@@ -3,12 +3,13 @@
 //! in light green, on black, at fixed places from the top left whatever the
 //! window's size.
 //!
-//! The help is C's, word for word, the `i` line about the terminal included;
-//! step 3.8 replaces that line along with the terminal prompt. C asks for
-//! Helvetica, 16 px for the name and the first line and 12 px for the rest,
-//! and falls back to `fixed` where the X server has none, as where the golden
-//! images are made. All of it is in `fixed` here ([`dgx_render::text`]), so
-//! the screen matches C's golden images pixel for pixel.
+//! The help is C's, word for word, except the last line: `i` opens the
+//! [`editor`](crate::editor) in the window, where C asks in the terminal. C
+//! asks for Helvetica, 16 px for the name and the first line and 12 px for
+//! the rest, and falls back to `fixed` where the X server has none, as where
+//! the golden images are made. All of it is in `fixed` here
+//! ([`dgx_render::text`]), so the screen matches C's golden images pixel for
+//! pixel, but for that line.
 
 use dgx_render::Canvas;
 use dgx_render::palette::named::{BLACK, LIGHT_GREEN, MAGENTA};
@@ -34,11 +35,7 @@ const HELP_2D: Help = [
         100,
         575,
     ),
-    (
-        "' i ' -- enter new function expression in terminal",
-        100,
-        600,
-    ),
+    (EDIT_LINE, 100, EDIT_BASELINE),
 ];
 
 const HELP_3D: Help = [
@@ -55,12 +52,16 @@ const HELP_3D: Help = [
         100,
         575,
     ),
-    (
-        "' i ' -- enter new function expression in terminal",
-        100,
-        600,
-    ),
+    (EDIT_LINE, 100, EDIT_BASELINE),
 ];
+
+/// The help line on `i`, in both modes (C: "' i ' -- enter new function
+/// expression in terminal").
+const EDIT_LINE: &str = "' i ' -- edit a function expression (Enter applies, Esc cancels)";
+
+/// The baseline of the help line on `i`: the one line that differs from C's
+/// title screens.
+pub const EDIT_BASELINE: i64 = 600;
 
 /// The circles, as the boxes C draws them in: left, top, and diameter
 /// (`DrawArc(193 + 3i, 170, d, d, 0, 360*64)` with `d = 50 + i(20 + 2i)`).

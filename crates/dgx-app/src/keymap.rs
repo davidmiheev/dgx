@@ -19,9 +19,11 @@
 //! The rest is as in C: letters work in either case except `L`/`l`; `Ctrl`
 //! switches 2D/3D when pressed, on its own or with another key. One key is
 //! new: `t` switches left-drags in 3D between turntable and C's trackball
-//! (decision 0003).
+//! (decision 0003). `i` opens the expression [`editor`] in the window, where
+//! C asked in the terminal; while it is open, every key goes to it.
 
 use crate::SEGMENT;
+use crate::editor;
 use crate::state::{AppState, ArrowTarget, Command, Flag, Mode, Spacing};
 use dgx_math::Axis;
 
@@ -56,14 +58,23 @@ pub enum Key {
     Tab,
     /// Either Control key.
     Control,
+    /// Escape.
+    Escape,
+    /// Home.
+    Home,
+    /// End.
+    End,
+    /// Delete (forward).
+    Delete,
     /// A function key, `F(1)` to `F(12)`.
     F(u8),
 }
 
 impl Key {
     /// The key an X keysym name stands for, as in C's scene scripts and
-    /// `xdotool`: `Right`, `Return`, `BackSpace`, `Control_L`, `F1`, `plus`,
-    /// `minus`, `equal`, `x`. Any other single character stands for itself.
+    /// `xdotool`: `Right`, `Return`, `BackSpace`, `Control_L`, `Escape`, `F1`,
+    /// `x`, and the names of the characters expressions use (`space`, `plus`,
+    /// `parenleft`, ...). Any other single character stands for itself.
     pub fn from_keysym(name: &str) -> Option<Key> {
         Some(match name {
             "Up" => Key::Up,
@@ -74,9 +85,22 @@ impl Key {
             "BackSpace" => Key::Backspace,
             "Tab" => Key::Tab,
             "Control_L" | "Control_R" => Key::Control,
+            "Escape" => Key::Escape,
+            "Home" => Key::Home,
+            "End" => Key::End,
+            "Delete" => Key::Delete,
+            "space" => Key::Char(' '),
             "plus" => Key::Char('+'),
             "minus" => Key::Char('-'),
             "equal" => Key::Char('='),
+            "asterisk" => Key::Char('*'),
+            "slash" => Key::Char('/'),
+            "percent" => Key::Char('%'),
+            "asciicircum" => Key::Char('^'),
+            "parenleft" => Key::Char('('),
+            "parenright" => Key::Char(')'),
+            "comma" => Key::Char(','),
+            "period" => Key::Char('.'),
             _ => {
                 let function = name.strip_prefix('F').and_then(|n| n.parse().ok());
                 if let Some(n) = function.filter(|n| (1..=12).contains(n)) {
@@ -94,8 +118,12 @@ impl Key {
 
 /// The command `key` gives in `state`, if any.
 pub fn command(state: &AppState, key: Key) -> Option<Command> {
+    if state.editor.is_some() {
+        return editor::edit(key).map(Command::Edit);
+    }
     Some(match key {
         Key::Char('q' | 'Q') => Command::Quit,
+        Key::Char('i' | 'I') => Command::OpenEditor,
         Key::Char(digit @ '0'..='7') => Command::SelectVariant(digit as u8 - b'0'),
         Key::F(n @ 1..=7) => Command::SelectVariant(n),
         Key::Control => Command::ToggleMode,
@@ -221,10 +249,15 @@ mod tests {
             ("plus", Key::Char('+')),
             ("+", Key::Char('+')),
             ("L", Key::Char('L')),
+            ("Escape", Key::Escape),
+            ("Delete", Key::Delete),
+            ("space", Key::Char(' ')),
+            ("parenleft", Key::Char('(')),
+            ("asciicircum", Key::Char('^')),
         ] {
             assert_eq!(Key::from_keysym(name), Some(key), "{name}");
         }
-        for name in ["", "F13", "F0", "Escape", "ab", " "] {
+        for name in ["", "F13", "F0", "Prior", "ab", " "] {
             assert_eq!(Key::from_keysym(name), None, "{name:?}");
         }
     }
@@ -248,11 +281,19 @@ mod tests {
             (Key::Char('P'), Command::Toggle(Flag::Phong)),
             (Key::Char('g'), Command::Toggle(Flag::Grid)),
             (Key::Char('r'), Command::Toggle(Flag::Refine)),
+            (Key::Char('I'), Command::OpenEditor),
         ];
         for (key, expected) in table {
             assert_eq!(command(&state, key), Some(expected), "{key:?}");
         }
-        for key in [Key::Char('8'), Key::F(8), Key::Char('k'), Key::Char(' ')] {
+        for key in [
+            Key::Char('8'),
+            Key::F(8),
+            Key::Char('k'),
+            Key::Char(' '),
+            Key::Escape,
+            Key::Home,
+        ] {
             assert_eq!(command(&state, key), None, "{key:?}");
         }
     }
@@ -370,6 +411,42 @@ mod tests {
         for name in ["n", "b", "8", "9"] {
             assert_eq!(command(&state, Key::from_keysym(name).unwrap()), None);
         }
+    }
+
+    #[test]
+    fn the_editor_takes_every_key() {
+        use crate::editor::Edit;
+        let mut state = in_variant(Mode::ThreeD, "1");
+        press(&mut state, "i");
+        assert!(state.editor.is_some());
+        let table = [
+            ("q", Some(Edit::Insert('q'))),
+            ("space", Some(Edit::Insert(' '))),
+            ("1", Some(Edit::Insert('1'))),
+            ("Up", Some(Edit::Previous)),
+            ("Down", Some(Edit::Next)),
+            ("Return", Some(Edit::Apply)),
+            ("Escape", Some(Edit::Cancel)),
+            ("BackSpace", Some(Edit::Backspace)),
+            ("Delete", Some(Edit::Delete)),
+            ("Control_L", None),
+            ("Tab", None),
+            ("F2", None),
+        ];
+        for (name, edit) in table {
+            let key = Key::from_keysym(name).unwrap();
+            assert_eq!(command(&state, key), edit.map(Command::Edit), "{name}");
+        }
+        // Typed into the field, not acted on.
+        let before = state.clone();
+        press(&mut state, "q c 2 Control_L");
+        assert_eq!((state.mode, state.variant), (before.mode, before.variant));
+        assert_eq!(state.camera, before.camera);
+        assert!(state.editor.as_ref().unwrap().text.ends_with("qc2"));
+        press(&mut state, "Escape");
+        assert_eq!(state.editor, None);
+        press(&mut state, "2");
+        assert_eq!(state.variant, 2, "keys act again");
     }
 
     #[test]

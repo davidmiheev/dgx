@@ -1,6 +1,6 @@
-//! Text and circles over a finished frame, drawn the way C has the X server
-//! draw them after copying its framebuffer (`XDrawString`, `XDrawArc`): no
-//! depth, the last drawn on top.
+//! Text, rectangles and circles over a finished frame, drawn the way C has
+//! the X server draw them after copying its framebuffer (`XDrawString`,
+//! `XDrawArc`): no depth, the last drawn on top.
 //!
 //! The font is X's misc-fixed 6x13, which is public domain (`font.rs` says
 //! where it comes from). It is `fixed` on X servers. C asks for Adobe
@@ -60,6 +60,22 @@ impl Canvas {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Fill the rectangle of `width` x `height` pixels whose top left is
+    /// `(x, y)`; what falls off the canvas is clipped.
+    pub fn fill_rect(&mut self, x: i64, y: i64, width: i64, height: i64, colour: Rgb) {
+        let clip = |start: i64, len: i64, size: usize| {
+            let end = start.saturating_add(len.max(0)).clamp(0, size as i64);
+            (start.clamp(0, size as i64) as usize, end as usize)
+        };
+        let (x0, x1) = clip(x, width, self.width());
+        let (y0, y1) = clip(y, height, self.height());
+        for row in y0..y1 {
+            for col in x0..x1 {
+                self.put(col as i64, row as i64, colour);
             }
         }
     }
@@ -170,6 +186,17 @@ mod tests {
         // Partly on it: the part that is.
         canvas.draw_text(-3, 5, "WWW", WHITE, 1);
         assert!(canvas.color().contains(&WHITE));
+    }
+
+    #[test]
+    fn rectangles_clip() {
+        let mut canvas = Canvas::new(6, 4);
+        canvas.fill_rect(4, -1, 5, 3, WHITE);
+        canvas.fill_rect(1, 3, 2, 1, WHITE);
+        canvas.fill_rect(0, 0, -3, 9, WHITE);
+        canvas.fill_rect(i64::MAX, i64::MIN, i64::MAX, i64::MAX, WHITE);
+        canvas.fill_rect(i64::MIN, 0, i64::MAX, 1, WHITE);
+        assert_eq!(picture(&canvas), ["....##", "....##", "......", ".##..."]);
     }
 
     #[test]

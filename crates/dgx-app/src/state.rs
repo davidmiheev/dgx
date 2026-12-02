@@ -5,9 +5,12 @@
 //! The fields mirror C's globals (named in each doc), with C's start-up
 //! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
 
-use dgx_expr::{Exprs, ParseError, Slot};
+use dgx_expr::Exprs;
 use dgx_math::camera::KEY_STEP_DEG;
+use dgx_math::solvers::DEFAULT_MAX_ITER;
 use dgx_math::{Axis, Camera, Plane};
+
+use crate::editor::{self, Edit, Editor, Target};
 
 /// The window size in logical pixels until the window says otherwise
 /// (`WND_WDT`, `WND_HGT` in C), and the size of the golden frames.
@@ -160,9 +163,11 @@ pub struct AppState {
     pub flags: Flags,
     /// The expressions, compiled.
     pub exprs: Exprs,
-    /// Why the last expression the user entered was rejected, if it was. The
-    /// slot kept its previous expression. Cleared by the next accepted one.
-    pub expr_error: Option<(Slot, ParseError)>,
+    /// Most sweeps of the iterative solvers (`max_iter`, set with `iters` in
+    /// the editor). `Ctrl` keeps it, as in C.
+    pub max_iter: usize,
+    /// The expression editor, while it is open (`i`).
+    pub editor: Option<Editor>,
     /// Bumped on every change that invalidates tessellation caches
     /// (`renderEpoch` in C).
     pub epoch: u64,
@@ -188,7 +193,8 @@ impl Default for AppState {
             ngrid: NGRID_RANGE.0,
             flags: Flags::default(),
             exprs: Exprs::default(),
-            expr_error: None,
+            max_iter: DEFAULT_MAX_ITER,
+            editor: None,
             epoch: 0,
         }
     }
@@ -279,14 +285,10 @@ pub enum Command {
     SolverGrid(i8),
     /// Flip a render toggle.
     Toggle(Flag),
-    /// Compile and store a new source for `slot`. If it does not compile,
-    /// the slot keeps its expression and [`AppState::expr_error`] says why.
-    SetSource {
-        /// Which expression.
-        slot: Slot,
-        /// The new source text.
-        source: String,
-    },
+    /// Open the expression editor on what the screen shows (`i`).
+    OpenEditor,
+    /// Change the open editor's text, or apply or close it.
+    Edit(Edit),
 }
 
 /// What a command requires of the next frame.
@@ -294,6 +296,9 @@ pub enum Command {
 pub enum Redraw {
     /// Nothing visible changed.
     None,
+    /// Only what is drawn over the plot changed (the editor): a full frame,
+    /// not a coarse one, though it came from a key.
+    Overlay,
     /// Re-project and re-rasterize; cached tessellation is still valid.
     Frame,
     /// Geometry changed: `epoch` was bumped and caches are stale.
@@ -360,6 +365,8 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             state.flags.axes = false;
             state.flags.plot = true;
             state.flags.lit = state.mode == Mode::ThreeD;
+            // The editor takes the keys while open, Ctrl too; just in case.
+            state.editor = None;
             state.epoch += 1;
             Redraw::Geometry
         }
@@ -467,17 +474,12 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
             *value = !*value;
             Redraw::Frame
         }
-        Command::SetSource { slot, source } => match state.exprs.set(slot, source) {
-            Ok(()) => {
-                state.expr_error = None;
-                state.epoch += 1;
-                Redraw::Geometry
-            }
-            Err(error) => {
-                state.expr_error = Some((slot, error));
-                Redraw::Frame
-            }
-        },
+        Command::OpenEditor => {
+            let target = Target::of(state.mode, state.variant);
+            state.editor = Some(Editor::open(target, state));
+            Redraw::Overlay
+        }
+        Command::Edit(edit) => editor::apply(state, edit),
     }
 }
 
@@ -678,40 +680,5 @@ mod tests {
                 ..Flags::default()
             }
         );
-    }
-
-    #[test]
-    fn new_source_bumps_epoch() {
-        let mut state = AppState::default();
-        let command = Command::SetSource {
-            slot: Slot::U,
-            source: "x*y".to_owned(),
-        };
-        assert_eq!(update(&mut state, command), Redraw::Geometry);
-        assert_eq!(state.exprs.source(Slot::U), "x*y");
-        assert_eq!(state.exprs.get(Slot::U).eval(&[2.0, 3.0]), 6.0);
-        assert_eq!(state.epoch, 1);
-    }
-
-    #[test]
-    fn rejected_source_keeps_the_old_one_and_reports_why() {
-        let mut state = AppState::default();
-        let bad = Command::SetSource {
-            slot: Slot::Cx,
-            source: "cos(t".to_owned(),
-        };
-        // Redraw to show the error; the geometry is unchanged.
-        assert_eq!(update(&mut state, bad), Redraw::Frame);
-        assert_eq!(state.epoch, 0);
-        assert_eq!(state.exprs.source(Slot::Cx), Slot::Cx.default_source());
-        let (slot, error) = state.expr_error.clone().unwrap();
-        assert_eq!((slot, error.position), (Slot::Cx, 5));
-
-        let good = Command::SetSource {
-            slot: Slot::Cx,
-            source: "cos(t)".to_owned(),
-        };
-        assert_eq!(update(&mut state, good), Redraw::Geometry);
-        assert_eq!(state.expr_error, None);
     }
 }
