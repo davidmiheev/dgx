@@ -3,7 +3,7 @@
 //! [`Renderer`] draws it, and the image must be C's, pixel for pixel: the
 //! title screens of both modes, but for their line on `i` (the expression
 //! editor is in the window, C's in the terminal), and every scene of 3D
-//! variants 1 and 2, the axis labels included.
+//! variants 1 to 3, the axis labels included.
 //!
 //! The images are not committed; `scripts/sync-goldens.sh` makes them.
 //! Without them the test only says so.
@@ -69,7 +69,7 @@ fn scenes() -> Vec<(String, Quality)> {
                 g.value("state.dim").scalar(),
                 g.value("state.variant").scalar(),
             );
-            let drawn = variant == 0.0 || (dim == 3.0 && (1.0..=2.0).contains(&variant));
+            let drawn = variant == 0.0 || (dim == 3.0 && (1.0..=3.0).contains(&variant));
             drawn.then(|| (scene.to_owned(), quality))
         })
         .collect()
@@ -78,8 +78,8 @@ fn scenes() -> Vec<(String, Quality)> {
 #[test]
 fn frames_match_c_images() {
     let scenes = scenes();
-    assert!(scenes.len() >= 16, "scenes: {scenes:?}");
-    for title in ["3d-0", "2d-0", "3d-2", "3d-2-coarse"] {
+    assert!(scenes.len() >= 22, "scenes: {scenes:?}");
+    for title in ["3d-0", "2d-0", "3d-2", "3d-2-coarse", "3d-3", "3d-3-coarse"] {
         assert!(
             scenes.iter().any(|(s, _)| s == title),
             "no {title} in {scenes:?}"

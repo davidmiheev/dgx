@@ -321,7 +321,25 @@ out the exact arithmetic.
   bit (`dgx-plot/tests/golden_tube.rs`), the four frames match C's window
   images, labels included, and the camera distances match C's at every
   variant-2 scene. The smoke script checks `2` shows the tube.
-- [ ] **4.2 Variant 3:** parametric surface on [-π, π]².
+- [x] **4.2 Variant 3:** parametric surface on [-π, π]².
+  `dgx-plot::parametric`: `ParametricSurface::sample` evaluates
+  `(px, py, pz)` on a 150 x 100 grid of cells once per epoch, in parallel by
+  rows of `t`; `draw` emits two triangles per cell, the axes and the floor
+  grid 0.4 under the lowest sample, every frame; coarse frames take every
+  second sample. Nothing is culled. Lit, in C's magenta palette, the corners
+  carry the normal from differences across their neighbours (one-sided at
+  the edges of the square) and the vector to the eye; coloured by height
+  (`L`), red to blue, their z, and flat cells take the colour of their first
+  corner. The camera is placed from the extent of `py` on the grid, and a new
+  `py` from the editor moves it while the plot places it (4.1). The extent
+  scan, from the first sample with C's comparisons, is shared with the tube.
+  Goldens: C's dump script gained `3d-3-coarse`, `3d-3-flat`,
+  `3d-3-height-flat`, `3d-3-height` and `3d-3-axes` (DGraphX
+  `dump-scenes.txt`); the five raster scenes' geometry matches C's `.geom`
+  bit for bit and renders C's colour and depth buffers bit for bit
+  (`dgx-plot/tests/golden_parametric.rs`), the six frames match C's window
+  images, labels included, and the camera distances match C's at every
+  variant-3 scene. The smoke script checks `3` shows the surface.
 - [ ] **4.3 Variant 4:** polyhedron from `data.txt` (at most 100 faces and 10
   vertices per face); parse errors as `Result`, a bad file returns to the title
   screen with a message.

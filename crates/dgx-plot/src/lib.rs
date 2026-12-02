@@ -5,29 +5,52 @@
 //! in statics), then emits world-space [`Triangle`]s and [`Segment`]s for the
 //! current camera into a [`Sink`]: [`Geometry`] keeps them, [`Projector`]
 //! turns them into draw-list commands. The output matches the C version's
-//! dumped geometry exactly (`tests/golden_surface.rs`, `tests/golden_tube.rs`).
+//! dumped geometry exactly (`tests/golden_surface.rs`, `tests/golden_tube.rs`,
+//! `tests/golden_parametric.rs`).
 //!
 //! Ported so far: [`Surface`], 3D variant 1, with the [`overlay`]s it draws,
-//! and [`Tube`], 3D variant 2. To come (Phase 4 in `docs/STEPS.md`), with the
-//! C functions:
+//! [`Tube`], 3D variant 2, and [`ParametricSurface`], 3D variant 3. To come
+//! (Phase 4 in `docs/STEPS.md`), with the C functions:
 //!
 //! | Plot | C | Notes |
 //! |---|---|---|
-//! | parametric surface on [-π, π]² | `ParametricGraph3D` (`pgv`) | variant 3 |
 //! | polyhedron from `data.txt` | `DrawPolytope` | variant 4 |
 //! | solver grids | `DrawLinear3D` | variants 5-7 |
 //! | 2D graphs | `DrawGraph2D`, `DrawParametric2D` | 2D mode |
 
 pub mod eye;
 pub mod overlay;
+pub mod parametric;
 pub mod scene;
 pub mod surface;
 pub mod tube;
 
 pub use eye::Eye;
+pub use parametric::ParametricSurface;
 pub use scene::{Geometry, Projector, Segment, Sink, Triangle};
 pub use surface::{Style, Surface};
 pub use tube::Tube;
+
+/// The largest and smallest of `values`, compared as C compares them
+/// (`nearY`, `farY`): from the first, skipping NaNs unless the first is
+/// NaN. Without a usable range (a NaN first, all equal) it is `(5, -5)`.
+/// The plots place the camera from their extent in y.
+pub(crate) fn extent(values: impl IntoIterator<Item = f64>) -> (f64, f64) {
+    let mut values = values.into_iter();
+    let Some(first) = values.next() else {
+        return (5.0, -5.0);
+    };
+    let (mut near, mut far) = (first, first);
+    for v in values {
+        if v > near {
+            near = v;
+        }
+        if v < far {
+            far = v;
+        }
+    }
+    if near > far { (near, far) } else { (5.0, -5.0) }
+}
 
 /// How finely to tessellate a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

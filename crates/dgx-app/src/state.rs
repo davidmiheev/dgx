@@ -319,7 +319,7 @@ pub enum Redraw {
 ///
 /// C places it from the draw function on every frame while `key == 0`
 /// ([`AppState::auto_place`]). The placement only changes with the variant
-/// and its functions, so the port places it when either changes. Variants 3
+/// and its functions, so the port places it when either changes. Variants 4
 /// to 7 come with the rest of Phase 4.
 fn placement(state: &AppState) -> Option<(f64, f64)> {
     let (near, far) = match (state.mode, state.variant) {
@@ -329,6 +329,12 @@ fn placement(state: &AppState) -> Option<(f64, f64)> {
         (Mode::ThreeD, 2) => {
             let cy = state.exprs.get(Slot::Cy);
             dgx_plot::tube::y_range(|t| cy.eval(&[t]), dgx_plot::tube::RANGE)
+        }
+        // ParametricGraph3D: the extent of py on its grid.
+        (Mode::ThreeD, 3) => {
+            let py = state.exprs.get(Slot::Py);
+            let range = dgx_plot::parametric::RANGE;
+            dgx_plot::parametric::y_range(|t, s| py.eval(&[t, s]), range, range)
         }
         _ => return None,
     };
@@ -654,13 +660,13 @@ mod tests {
         (state.camera.camera_pos(), state.camera.screen_pos())
     }
 
-    /// Set `cy` through the editor, as `i` does.
-    fn set_cy(state: &mut AppState, source: &str) -> Redraw {
+    /// Set `slot` through the editor, as `i` does.
+    fn set_expr(state: &mut AppState, slot: Slot, source: &str) -> Redraw {
         update(state, Command::OpenEditor);
         while state
             .editor
             .as_ref()
-            .is_some_and(|e| e.target != Target::Expr(Slot::Cy))
+            .is_some_and(|e| e.target != Target::Expr(slot))
         {
             update(state, Command::Edit(Edit::Next));
         }
@@ -681,21 +687,21 @@ mod tests {
         // cy = 5 sin t: (5 + 5, 2 (5 + 5)).
         assert_eq!(distances(&state), (30.0, 10.0));
         // While the plot places the camera, a new cy moves it.
-        assert_eq!(set_cy(&mut state, "2*sin(t)"), Redraw::Geometry);
+        assert_eq!(set_expr(&mut state, Slot::Cy, "2*sin(t)"), Redraw::Geometry);
         assert_eq!(distances(&state), (15.0, 7.0));
         // A constant has no extent: C falls back to [-5, 5].
-        set_cy(&mut state, "1");
+        set_expr(&mut state, Slot::Cy, "1");
         assert_eq!(distances(&state), (30.0, 10.0));
         // Once the user moves the camera or zooms, it stays.
         update(&mut state, Command::Zoom(1.0));
         assert!(!state.auto_place);
-        set_cy(&mut state, "2*sin(t)");
+        set_expr(&mut state, Slot::Cy, "2*sin(t)");
         assert_eq!(distances(&state), (30.0, 11.0));
         // Selecting the variant again places it.
         update(&mut state, Command::SelectVariant(2));
         assert_eq!(distances(&state), (15.0, 7.0));
         update(&mut state, Command::Distance(-1.0));
-        set_cy(&mut state, "sin(t)");
+        set_expr(&mut state, Slot::Cy, "sin(t)");
         assert_eq!(distances(&state), (14.0, 6.0));
         // So does switching mode and back.
         update(&mut state, Command::ToggleMode);
@@ -703,6 +709,20 @@ mod tests {
         assert!(state.auto_place);
         update(&mut state, Command::SelectVariant(2));
         assert_eq!(distances(&state), (10.0, 6.0));
+    }
+
+    #[test]
+    fn the_parametric_surface_places_the_camera_from_py() {
+        let mut state = AppState::default();
+        update(&mut state, Command::SelectVariant(3));
+        let (pos, screen) = distances(&state);
+        assert!(pos > 60.0 && screen > 17.0, "{pos} {screen}");
+        // py = 2 cos s reaches 2 and -2 on the grid (s = 0, ±π).
+        assert_eq!(set_expr(&mut state, Slot::Py, "2*cos(s)"), Redraw::Geometry);
+        assert_eq!(distances(&state), (15.0, 7.0));
+        // Editing another variant's expression places it the same way.
+        set_expr(&mut state, Slot::Cy, "sin(t)");
+        assert_eq!(distances(&state), (15.0, 7.0));
     }
 
     #[test]

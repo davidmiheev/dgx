@@ -312,10 +312,10 @@ impl Quads<'_> {
     }
 }
 
-/// Row of the height ramp for height `h` (`shadeHeight` on a cell centre).
+/// Row of the height ramp for height `h` (`shadeHeight` on one sample).
 /// C indexes without clamping, which is only defined for finite heights
 /// below about 2e11; the port clamps.
-fn height_level(h: f64) -> usize {
+pub(crate) fn height_level(h: f64) -> usize {
     c::int((0.5 + h.atan() / c::PI) * 64.0).clamp(0, 63) as usize
 }
 

@@ -63,20 +63,15 @@ pub struct Tube {
 /// (`nearY`, `farY`). Without a usable range (NaN at `t0`, a constant `cy`)
 /// it is `(5, -5)`. The camera is placed from it.
 pub fn y_range(cy: impl Fn(f64) -> f64, (t0, t1): (f64, f64)) -> (f64, f64) {
-    let first = cy(t0);
-    let (mut near, mut far) = (first, first);
     let mut t = t0;
-    while t < t1 {
-        let y = cy(t);
-        if y > near {
-            near = y;
-        }
-        if y < far {
-            far = y;
-        }
-        t += (t1 - t0) / Y_STEPS;
-    }
-    if near > far { (near, far) } else { (5.0, -5.0) }
+    let scan = std::iter::from_fn(|| {
+        (t < t1).then(|| {
+            let y = cy(t);
+            t += (t1 - t0) / Y_STEPS;
+            y
+        })
+    });
+    crate::extent(std::iter::once(cy(t0)).chain(scan))
 }
 
 /// The curve point at `t` and the unit tangent there (`tubeTangent`), from
