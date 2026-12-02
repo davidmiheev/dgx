@@ -21,14 +21,15 @@ use crate::state::{AppState, Mode, Redraw};
 /// Height of the field, in logical pixels: two lines of text with padding.
 pub const HEIGHT: i64 = 3 * PAD + 2 * LINE;
 
-/// Padding around and between the lines, in logical pixels.
-const PAD: i64 = 4;
+/// Padding around and between the lines, in logical pixels (also of the
+/// title screen's notice).
+pub(crate) const PAD: i64 = 4;
 
 /// A line of text, in logical pixels.
-const LINE: i64 = text::HEIGHT as i64;
+pub(crate) const LINE: i64 = text::HEIGHT as i64;
 
-/// The field's background.
-const BACKGROUND: Rgb = rgb(32, 32, 32);
+/// The field's background (also of the title screen's notice).
+pub(crate) const BACKGROUND: Rgb = rgb(32, 32, 32);
 
 /// The second line, while there is no error to show.
 const HELP: &str = "Enter: apply   Esc: cancel   Up/Down: other expressions";
@@ -237,7 +238,11 @@ fn submit(state: &mut AppState) -> Redraw {
     }
     let result = match editor.target {
         Target::Expr(slot) => state.exprs.set(slot, editor.text.clone()),
-        Target::Iters => parse_iters(&editor.text).map(|n| state.max_iter = n),
+        Target::Iters => parse_iters(&editor.text).map(|n| {
+            state.max_iter = n;
+            // As C: the solvers run again, and the polyhedron is read again.
+            state.reload_data = true;
+        }),
     };
     match result {
         Ok(()) => {

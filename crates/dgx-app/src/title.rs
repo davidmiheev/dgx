@@ -11,8 +11,8 @@
 //! ([`dgx_render::text`]), so the screen matches C's golden images pixel for
 //! pixel, but for that line.
 
-use dgx_render::Canvas;
-use dgx_render::palette::named::{BLACK, LIGHT_GREEN, MAGENTA};
+use dgx_render::palette::named::{BLACK, LIGHT_GREEN, MAGENTA, RED};
+use dgx_render::{Canvas, text};
 
 use crate::state::Mode;
 
@@ -96,6 +96,51 @@ pub fn draw(mode: Mode, scale: f64, canvas: &mut Canvas) {
     }
 }
 
+/// Write `notice` in red in a bar across the bottom of a title screen drawn
+/// at scale factor `scale`, as the editor shows its errors, in as many
+/// lines as it takes (why the polyhedron is not shown; C prints it in the
+/// terminal). The editor, when open, goes over it.
+pub fn draw_notice(notice: &str, scale: f64, canvas: &mut Canvas) {
+    use crate::editor::{BACKGROUND, LINE, PAD};
+    let size = crate::text_scale(scale);
+    let s = size as i64;
+    let (width, height) = (canvas.width() as i64, canvas.height() as i64);
+    let advance = (text::ADVANCE * size) as i64;
+    let columns = ((width - 2 * PAD * s) / advance).max(1) as usize;
+    let lines = wrap(notice, columns);
+    let n = lines.len() as i64;
+    let top = height - (PAD + n * (LINE + PAD)) * s;
+    canvas.fill_rect(0, top, width, height - top, BACKGROUND);
+    for (i, line) in (0..).zip(&lines) {
+        let baseline = top + (PAD + i * (LINE + PAD) + text::ASCENT as i64) * s;
+        canvas.draw_text(PAD * s, baseline, line, RED, size);
+    }
+}
+
+/// `text` in lines of at most `columns` characters, broken at spaces, and
+/// within words longer than a line.
+fn wrap(text: &str, columns: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let mut word: Vec<char> = word.chars().collect();
+        let len = line.chars().count();
+        if len > 0 && len + 1 + word.len() > columns {
+            lines.push(std::mem::take(&mut line));
+        } else if len > 0 {
+            line.push(' ');
+        }
+        while line.chars().count() + word.len() > columns {
+            let room = columns - line.chars().count();
+            line.extend(word.drain(..room));
+            lines.push(std::mem::take(&mut line));
+        }
+        line.extend(word);
+    }
+    lines.push(line);
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +205,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_notice_goes_in_a_bar_at_the_bottom() {
+        use crate::editor::{BACKGROUND, HEIGHT, LINE, PAD};
+        for (width, height) in [(800, 700), (640, 480)] {
+            let mut plain = Canvas::new(width, height);
+            let mut noted = Canvas::new(width, height);
+            draw(Mode::ThreeD, 1.0, &mut plain);
+            draw(Mode::ThreeD, 1.0, &mut noted);
+            draw_notice("data.txt not found", 1.0, &mut noted);
+            let bar = height - (2 * PAD + LINE) as usize;
+            let rows: Vec<usize> = (0..width * height)
+                .filter(|&i| plain.color()[i] != noted.color()[i])
+                .map(|i| i / width)
+                .collect();
+            assert!(rows.iter().all(|&y| y >= bar), "{width}x{height}");
+            let colours = |c| {
+                noted.color()[bar * width..]
+                    .iter()
+                    .filter(|&&p| p == c)
+                    .count()
+            };
+            assert!(colours(RED) > 50 && colours(BACKGROUND) > width * 10);
+        }
+        // A long notice takes more lines: two are as high as the editor.
+        let mut canvas = Canvas::new(320, 200);
+        draw_notice(&"word ".repeat(20), 1.0, &mut canvas);
+        let first = canvas
+            .color()
+            .iter()
+            .position(|&c| c == BACKGROUND)
+            .unwrap()
+            / 320;
+        assert_eq!(first, 200 - HEIGHT as usize);
+    }
+
+    #[test]
+    fn long_notices_wrap_at_spaces_and_in_long_words() {
+        assert_eq!(wrap("data.txt not found", 40), ["data.txt not found"]);
+        assert_eq!(wrap("bad a.txt: line 3", 10), ["bad a.txt:", "line 3"]);
+        assert_eq!(
+            wrap("bad /a/very/long/path.txt: line 3", 10),
+            ["bad", "/a/very/lo", "ng/path.tx", "t: line 3"]
+        );
+        assert_eq!(wrap("", 10), [""]);
     }
 
     #[test]

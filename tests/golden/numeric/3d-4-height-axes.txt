@@ -1,0 +1,48 @@
+# DGraphX golden v1
+# scene 3d-4-height-axes
+state.dim 1 1
+3
+state.variant 1 1
+4
+state.show_axes 1 1
+1
+state.hide_plot 1 1
+0
+state.rotation_axis 1 1
+3
+state.shaded 1 1
+0
+state.light_mode 1 1
+0
+state.coefficient 1 1
+1
+state.arrow_target 1 1
+1
+state.light_iter 1 1
+0
+state.node_mode 1 1
+1
+state.nodes 1 1
+6
+state.ngrid 1 1
+10
+state.max_iter 1 1
+1000
+state.phong 1 1
+1
+state.grid 1 1
+1
+state.refine 1 1
+1
+view.window 1 4
+-4 4 -3.5 3.5
+view.scale 1 2
+0.01 0.01
+camera.rotation 3 3
+0.70710678150294126 -0.70710678087015377 0
+0.57922796522154263 0.57922796573989177 0.57357643606596864
+-0.40557978728958266 -0.40557978765253466 0.81915204448860524
+camera.distances 1 2
+7 5
+camera.centre 1 3
+0 0 0

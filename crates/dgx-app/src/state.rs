@@ -1,14 +1,20 @@
 //! Application state and the commands that change it.
 //!
-//! `update` is pure, so the keymap and mode logic are unit-tested without a
-//! window, and `tests/golden_state.rs` replays C's scene script through them.
+//! `update` is pure but for one thing, reading the polyhedron's file
+//! ([`AppState::data_path`]) when 3D variant 4 is shown, so the keymap and
+//! mode logic are unit-tested without a window, and `tests/golden_state.rs`
+//! replays C's scene script through them.
 //! The fields mirror C's globals (named in each doc), with C's start-up
 //! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
+
+use std::io;
+use std::path::{Path, PathBuf};
 
 use dgx_expr::{Exprs, Slot};
 use dgx_math::camera::KEY_STEP_DEG;
 use dgx_math::solvers::DEFAULT_MAX_ITER;
 use dgx_math::{Axis, Camera, Plane};
+use dgx_plot::polytope::{self, Face};
 
 use crate::editor::{self, Edit, Editor, Target};
 
@@ -176,6 +182,18 @@ pub struct AppState {
     /// set, a plot whose placement depends on its functions (the tube)
     /// moves the camera again when they change.
     pub auto_place: bool,
+    /// The polyhedron's file, `data.txt` in the working directory as in C.
+    pub data_path: PathBuf,
+    /// The polyhedron of 3D variant 4, as last read from [`Self::data_path`].
+    pub faces: Vec<Face>,
+    /// Read [`Self::data_path`] again when 3D variant 4 is next shown
+    /// (`key_11` in C): set at start-up and by what makes C solve again,
+    /// selecting variants 4 to 7, `+`, `-`, `Tab` and a new `iters`.
+    pub reload_data: bool,
+    /// Why the title screen is back: the polyhedron's file is missing or
+    /// bad (C prints it in the terminal). Selecting a variant or a mode
+    /// clears it.
+    pub notice: Option<String>,
 }
 
 impl Default for AppState {
@@ -202,6 +220,10 @@ impl Default for AppState {
             editor: None,
             epoch: 0,
             auto_place: true,
+            data_path: PathBuf::from("data.txt"),
+            faces: Vec::new(),
+            reload_data: true,
+            notice: None,
         }
     }
 }
@@ -213,7 +235,8 @@ pub enum Command {
     /// Quit the application.
     Quit,
     /// Show variant `n` of the current mode; out-of-range values are ignored.
-    /// Variants 4 to 7 read `data.txt` or solve again (`key_11` in C).
+    /// Variants 4 to 7 read the polyhedron's file or solve again (`key_11`
+    /// in C).
     SelectVariant(u8),
     /// Switch between 2D and 3D, back to the title screen, resetting what C
     /// resets.
@@ -319,7 +342,7 @@ pub enum Redraw {
 ///
 /// C places it from the draw function on every frame while `key == 0`
 /// ([`AppState::auto_place`]). The placement only changes with the variant
-/// and its functions, so the port places it when either changes. Variants 4
+/// and its functions, so the port places it when either changes. Variants 5
 /// to 7 come with the rest of Phase 4.
 fn placement(state: &AppState) -> Option<(f64, f64)> {
     let (near, far) = match (state.mode, state.variant) {
@@ -336,6 +359,8 @@ fn placement(state: &AppState) -> Option<(f64, f64)> {
             let range = dgx_plot::parametric::RANGE;
             dgx_plot::parametric::y_range(|t, s| py.eval(&[t, s]), range, range)
         }
+        // DrawPolytope: InitCameraPosition(5, 2), whatever the polyhedron.
+        (Mode::ThreeD, 4) => return Some((5.0, 2.0)),
         _ => return None,
     };
     Some((near + 5.0, 2.0 * (near - far)))
@@ -360,12 +385,63 @@ fn step(value: usize, dir: i8, (lo, hi): (usize, usize)) -> Option<usize> {
     }
 }
 
-/// Apply `command` to `state`.
+/// Why the polyhedron's file could not be read.
+fn read_error(path: &Path, err: &io::Error) -> String {
+    let path = path.display();
+    match err.kind() {
+        io::ErrorKind::NotFound => format!("{path} not found"),
+        _ => format!("cannot read {path}: {err}"),
+    }
+}
+
+/// Read the polyhedron of 3D variant 4, as C does when it draws the frame
+/// after `key_11` is set. A missing or bad file returns to the title screen
+/// with a [`notice`](AppState::notice).
+fn load_data(state: &mut AppState) -> Redraw {
+    state.reload_data = false;
+    let path = &state.data_path;
+    let faces = std::fs::read_to_string(path)
+        .map_err(|err| read_error(path, &err))
+        .and_then(|text| {
+            polytope::parse(&text).map_err(|err| format!("bad {}: {err}", path.display()))
+        });
+    match faces {
+        Ok(faces) => {
+            state.faces = faces;
+            state.epoch += 1;
+            Redraw::Geometry
+        }
+        Err(notice) => {
+            state.faces.clear();
+            state.variant = 0;
+            state.notice = Some(notice);
+            Redraw::Frame
+        }
+    }
+}
+
+/// Apply `command` to `state`, then read the polyhedron's file if 3D
+/// variant 4 is to be shown and C would read it.
 pub fn update(state: &mut AppState, command: Command) -> Redraw {
+    let redraw = apply(state, command);
+    if redraw != Redraw::Quit
+        && (state.mode, state.variant) == (Mode::ThreeD, 4)
+        && state.reload_data
+    {
+        return load_data(state);
+    }
+    redraw
+}
+
+fn apply(state: &mut AppState, command: Command) -> Redraw {
     match command {
         Command::Quit => Redraw::Quit,
         Command::SelectVariant(n) if n <= state.mode.max_variant() => {
             state.variant = n;
+            state.notice = None;
+            if n >= 4 {
+                state.reload_data = true;
+            }
             state.auto_place = true;
             place(state);
             if n >= 4 {
@@ -382,6 +458,7 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
                 Mode::ThreeD => Mode::TwoD,
             };
             state.variant = 0;
+            state.notice = None;
             state.camera = Camera::initial();
             state.rotation_axis = Axis::Z;
             state.light_mode = false;
@@ -480,17 +557,22 @@ pub fn update(state: &mut AppState, command: Command) -> Redraw {
         Command::SetSpacing(_) => Redraw::None,
         Command::CycleCoefficient => {
             state.coefficient = state.coefficient % 3 + 1;
+            state.reload_data = true;
             state.epoch += 1;
             Redraw::Geometry
         }
-        Command::SolverGrid(dir) => match step(state.ngrid, dir, NGRID_RANGE) {
-            Some(n) => {
-                state.ngrid = n;
-                state.epoch += 1;
-                Redraw::Geometry
+        Command::SolverGrid(dir) => {
+            // C solves again, and reads the polyhedron again, at the limits too.
+            state.reload_data = true;
+            match step(state.ngrid, dir, NGRID_RANGE) {
+                Some(n) => {
+                    state.ngrid = n;
+                    state.epoch += 1;
+                    Redraw::Geometry
+                }
+                None => Redraw::None,
             }
-            None => Redraw::None,
-        },
+        }
         Command::Toggle(flag) => {
             let flags = &mut state.flags;
             let value = match flag {
@@ -785,6 +867,114 @@ mod tests {
                 plot: false,
                 ..Flags::default()
             }
+        );
+    }
+
+    /// A file of `text` for one test, in the system's temporary directory.
+    fn data_file(name: &str, text: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("dgx-{}-{name}.txt", std::process::id()));
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn select_polytope(path: PathBuf) -> (AppState, Redraw) {
+        let mut state = AppState {
+            data_path: path,
+            ..AppState::default()
+        };
+        let redraw = update(&mut state, Command::SelectVariant(4));
+        (state, redraw)
+    }
+
+    const TRIANGLE: &str = "1\n3  0 0 0  1 0 0  0 1 0\n";
+
+    #[test]
+    fn variant_4_reads_the_polyhedron_and_places_the_camera_like_c() {
+        let (state, redraw) = select_polytope(dgx_golden::dir().join("data.txt"));
+        assert_eq!(redraw, Redraw::Geometry);
+        assert_eq!((state.variant, state.faces.len()), (4, 12));
+        assert!(!state.reload_data);
+        assert_eq!(state.notice, None);
+        // InitCameraPosition(5, 2).
+        assert_eq!(distances(&state), (7.0, 5.0));
+    }
+
+    #[test]
+    fn a_missing_file_returns_to_the_title_screen_with_a_notice() {
+        let path = std::env::temp_dir().join("dgx-there-is-no-such-file.txt");
+        let (state, redraw) = select_polytope(path.clone());
+        assert_eq!(redraw, Redraw::Frame);
+        assert_eq!(state.variant, 0);
+        assert_eq!(state.notice, Some(format!("{} not found", path.display())));
+    }
+
+    #[test]
+    fn a_bad_file_says_where_it_is_wrong() {
+        let path = data_file("bad", "1\n3  0 0 0  1 0 x\n");
+        let (mut state, _) = select_polytope(path.clone());
+        assert_eq!(state.variant, 0);
+        let notice = state.notice.clone().unwrap();
+        assert!(
+            notice.starts_with(&format!("bad {}: line 2: ", path.display())),
+            "{notice}"
+        );
+        assert!(state.faces.is_empty());
+        // Fixed, the file is read again when the variant is selected again,
+        // and the notice goes.
+        std::fs::write(&path, TRIANGLE).unwrap();
+        update(&mut state, Command::SelectVariant(4));
+        assert_eq!(
+            (state.variant, state.faces.len(), &state.notice),
+            (4, 1, &None)
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn changing_mode_clears_the_notice() {
+        let (mut state, _) = select_polytope(std::env::temp_dir().join("dgx-no-such-file.txt"));
+        assert!(state.notice.is_some());
+        update(&mut state, Command::ToggleMode);
+        assert_eq!(state.notice, None);
+    }
+
+    #[test]
+    fn plus_minus_and_tab_read_the_polyhedron_again_as_in_c() {
+        let path = data_file("reload", TRIANGLE);
+        let (mut state, _) = select_polytope(path.clone());
+        std::fs::write(&path, "2\n3  0 0 0  1 0 0  0 1 0\n3  0 0 0  0 1 0  0 0 1\n").unwrap();
+        // Moving the camera does not read it.
+        update(&mut state, Command::Distance(1.0));
+        assert_eq!(state.faces.len(), 1);
+        // `-` at the smallest grid still does, as C.
+        let epoch = state.epoch;
+        assert_eq!(
+            update(&mut state, Command::SolverGrid(-1)),
+            Redraw::Geometry
+        );
+        assert_eq!((state.faces.len(), state.epoch), (2, epoch + 1));
+        std::fs::write(&path, "oops").unwrap();
+        update(&mut state, Command::CycleCoefficient);
+        assert_eq!(state.variant, 0);
+        assert!(state.notice.is_some());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn other_variants_do_not_read_the_file() {
+        let mut state = AppState {
+            data_path: std::env::temp_dir().join("dgx-not-read.txt"),
+            ..AppState::default()
+        };
+        for n in [1, 5, 6, 7] {
+            update(&mut state, Command::SelectVariant(n));
+            assert_eq!((state.variant, &state.notice), (n, &None));
+        }
+        update(&mut state, Command::ToggleMode);
+        update(&mut state, Command::SelectVariant(4));
+        assert_eq!(
+            (state.mode, state.variant, &state.notice),
+            (Mode::TwoD, 4, &None)
         );
     }
 }

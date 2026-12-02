@@ -9,7 +9,9 @@
 #      `1` shows exactly the dumped variant 1;
 #   2. resized to 640x480, it shows exactly the dump at that size;
 #   3. keys reach the app: `2` shows variant 2 (the tube), `3` variant 3 (the
-#      parametric surface), `1` variant 1;
+#      parametric surface), `4` variant 4 (the polyhedron of `--data`), `4`
+#      with the file made bad the title screen with the error under the help,
+#      also on stderr, and `1` variant 1;
 #   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
 #      distances), the window shows exactly `--dump --keys` with the same keys;
 #   5. the mouse, each against `--dump --script` with the same drags: a
@@ -149,6 +151,12 @@ dump "$tmp/v1.png" --variant 1
 dump "$tmp/v1-small.png" --variant 1 --size 640x480
 dump "$tmp/v2-small.png" --variant 2 --size 640x480
 dump "$tmp/v3-small.png" --variant 3 --size 640x480
+# The polyhedron's file, and the same file made bad: the notice names it.
+data="$tmp/data.txt"
+printf '1\n3  0 0 0  1 0 0  0 1 x\n' > "$data"
+dump "$tmp/bad-data-small.png" --variant 4 --size 640x480 --data "$data" 2> /dev/null
+cp tests/golden/data.txt "$data"
+dump "$tmp/v4-small.png" --variant 4 --size 640x480 --data "$data"
 dump "$tmp/v1-hidpi.png" --variant 1 --size 400x350 --scale 2
 # Shift (L, plus) and Ctrl included; the second Control_L returns to 3D, and
 # `1` places the camera again, before the rest.
@@ -188,8 +196,11 @@ dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/t
 distinct title "$tmp/title.png" "$tmp/v1.png"
 distinct key-2 "$tmp/v1-small.png" "$tmp/v2-small.png"
 distinct key-3 "$tmp/v2-small.png" "$tmp/v3-small.png"
+distinct key-4 "$tmp/v3-small.png" "$tmp/v4-small.png"
+dump "$tmp/title-small.png" --size 640x480
+distinct "bad data" "$tmp/title-small.png" "$tmp/bad-data-small.png"
 
-DGRAPHX_TRACE=1 start
+DGRAPHX_TRACE=1 start --data "$data"
 shows title "$tmp/title.png"
 key 1
 shows variant-1 "$tmp/v1.png"
@@ -199,6 +210,16 @@ key 2
 shows key-2 "$tmp/v2-small.png"
 key 3
 shows key-3 "$tmp/v3-small.png"
+key 4
+shows key-4 "$tmp/v4-small.png"
+printf '1\n3  0 0 0  1 0 0  0 1 x\n' > "$data"
+key 4
+shows "bad data" "$tmp/bad-data-small.png"
+if grep -q "^dgraphx: bad $data: line 2: expected z of vertex 3 of face 1" "$tmp/log"; then
+    pass "bad data on stderr"
+else
+    fail "bad data on stderr"
+fi
 key 1
 shows key-1 "$tmp/v1-small.png"
 # shellcheck disable=SC2086 # one word per key

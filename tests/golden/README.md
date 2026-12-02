@@ -8,6 +8,7 @@ Reference data produced by the C version,
 tests/golden/
 ├── SOURCE          # the DGraphX commit the set was generated from
 ├── scenes.txt      # the scene script that produced it (DGraphX's dump-scenes.txt)
+├── data.txt        # the polyhedron it read for 3D variant 4 (DGraphX's data.txt)
 ├── numeric/        # one text file per scene, plus expressions.txt   (committed)
 ├── images/         # one PPM per scene                               (not committed)
 └── fb/             # rasterizer dumps of `raster` scenes             (not committed)
@@ -20,7 +21,8 @@ scripts/sync-goldens.sh ../DGraphX
 ```
 
 builds the DGraphX checkout, runs the dump under Xvfb, replaces `numeric/`,
-`images/` and `scenes.txt`, and writes the commit to `SOURCE`. It refuses a
+`images/`, `fb/`, `scenes.txt` and `data.txt`, and writes the commit to
+`SOURCE`. It refuses a
 checkout with uncommitted changes unless given `--allow-dirty`, and then
 `SOURCE` ends in `-dirty`; never commit such a set. Needs `make`, a C
 compiler, the X11 headers and `xvfb-run` (Debian/Ubuntu: `build-essential

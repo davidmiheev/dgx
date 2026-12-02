@@ -350,9 +350,14 @@ impl Shell {
     }
 
     /// Apply `command`; `input`: it comes from the user (a key, the mouse),
-    /// not from the window.
+    /// not from the window. A new notice goes to stderr too, as C prints it.
     fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command, input: bool) {
-        match state::update(&mut self.state, command) {
+        let noticed = self.state.notice.is_some();
+        let redraw = state::update(&mut self.state, command);
+        if let (false, Some(notice)) = (noticed, &self.state.notice) {
+            eprintln!("dgraphx: {notice}");
+        }
+        match redraw {
             Redraw::None => {}
             Redraw::Overlay => self.pacer.changed(false, Instant::now()),
             Redraw::Frame | Redraw::Geometry => self.pacer.changed(input, Instant::now()),
