@@ -1,11 +1,14 @@
-//! The DGraphX application: state, commands and rendering of a frame.
+//! The DGraphX application: state, commands, rendering of a frame, and the
+//! window.
 //!
-//! The window shell (Phase 3 in `docs/STEPS.md`) maps input to
+//! The window (`window`, behind the default `window` feature) maps input to
 //! [`state::Command`]s, calls [`state::update`] and presents what a
 //! [`Renderer`] draws. Library crates never depend on windowing crates; only
 //! this one does.
 
 pub mod state;
+#[cfg(feature = "window")]
+pub mod window;
 
 use dgx_expr::Slot;
 use dgx_plot::{Eye, Projector, Quality, Style, Surface};

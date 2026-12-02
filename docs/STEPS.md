@@ -177,8 +177,17 @@ out the exact arithmetic.
   (`prototypes/window`). minifb is lighter (32 crates vs 69-79, 17 s vs
   49 s build, 1.2 vs 2.8 MB), but it loses key taps shorter than a frame, has
   no HiDPI support, polls while idle, and presents 7x slower.
-- [ ] **3.2 Window shell.** Present the `Canvas`, handle resize and scale
-  factor, exit non-zero when no window can be created.
+- [x] **3.2 Window shell.** `dgx-app::window`: winit opens the window (C's
+  title, 800x700 logical, 50x50 minimum), softbuffer presents frames rendered
+  at the physical size, with the scene scaled by the scale factor, and the
+  loop sleeps until an event arrives. `dgraphx` opens it (`--variant`,
+  `--size`); `--dump` renders the same frame headless, now also at a
+  `--scale`. No display, or a missing libxkbcommon-x11 (where winit panics),
+  gives exit status 1 and a one-line reason. Provisional keys until 3.3: `q`
+  quits, `1`-`7` select a variant. `scripts/window-smoke.sh` drives it under
+  Xvfb and checks the window against `--dump` pixel for pixel at 800x700, after
+  a resize, after keys and at scale factor 2; no CPU while idle; exit statuses
+  (CI runs it on Linux). Wayland, macOS and Windows are compile-checked only.
 - [ ] **3.3 Keymap.** A table from keys to `Command`; complete `Command` and
   `update` for the keyboard rows of the checklist.
 - [ ] **3.4 Mouse and camera modes.** Trackball drag, right-drag distance, wheel

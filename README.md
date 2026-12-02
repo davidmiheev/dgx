@@ -14,7 +14,9 @@ machines.
 
 ## Status
 
-Phase 3. There is no window yet; frames render headless.
+Phase 3. The window opens and shows 3D variant 1; `q` quits and `1` to `7`
+choose a variant. The other variants, the full keymap and the mouse come
+next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -25,7 +27,8 @@ Phase 3. There is no window yet; frames render headless.
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves; its geometry and frames match C's bit
   for bit. The other plot types are still to port.
-- `dgx-app` holds the state and its commands, and renders a frame.
+- `dgx-app` holds the state and its commands, renders frames, and shows
+  them in a window (winit + softbuffer) or writes them to a file.
 
 ## Layout
 
@@ -38,18 +41,34 @@ Phase 3. There is no window yet; frames render headless.
 | [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
 | [`dgx-golden`](crates/dgx-golden) | reader for the golden data (test support) | |
 
-Only `dgx-app` will depend on windowing crates; everything else runs
+Only `dgx-app` depends on windowing crates; everything else runs
 headless, so it can be tested in CI. [`tests/golden/`](tests/golden) holds
 reference data produced by the C version's headless dump; regenerate it with
 `scripts/sync-goldens.sh <path-to-DGraphX>`.
 
 ## Build
 
-Needs Rust 1.85 or newer, and no system libraries for now.
+Needs Rust 1.85 or newer. Building needs no system libraries.
 
 ```sh
+cargo run --release -p dgx-app -- --variant 1             # the window, on 3D variant 1
+cargo run -p dgx-app -- --dump frame.png --variant 1      # the same frame, headless
 cargo test --workspace
-cargo run -p dgx-app -- --dump frame.png --variant 1   # headless frame, 800x700
+```
+
+On Linux the window loads its libraries at run time. X11 needs libX11,
+libX11-xcb, libXcursor, libXi, libXext, libxcb-xkb, libxkbcommon and
+libxkbcommon-x11; Wayland needs libwayland-client and libxkbcommon. Desktop
+systems have them. Minimal ones may lack libxkbcommon-x11 (Debian and Ubuntu:
+`libxkbcommon-x11-0`); without it, or without a display, `dgraphx` exits
+with status 1 and says why. `--dump` needs none of them, and building
+`dgx-app` without its `window` feature leaves them out.
+
+`scripts/window-smoke.sh` drives the window on an X server and compares it
+with `--dump`, pixel for pixel:
+
+```sh
+xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgraphx
 ```
 
 ## Licence

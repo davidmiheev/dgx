@@ -26,6 +26,11 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 png = "0.18"
 rayon = "1"
+# The window (dgx-app only; decision 0002). winit's features are listed so
+# only X11 and Wayland, loaded at run time, are built on Linux; the Adwaita
+# decorations give GNOME on Wayland a title bar.
+softbuffer = "0.4"
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
