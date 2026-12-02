@@ -258,8 +258,22 @@ out the exact arithmetic.
   800x700 on 4 cores: tessellate and project 7 ms (3 ms coarse), render 15 ms
   (12 ms coarse); sampling, once per edit, 2 ms
   (`cargo run --release -p dgx-app --example frame_time`).
-- [ ] **3.7 Text.** Embedded bitmap font (check its licence), title and help
-  screen.
+- [x] **3.7 Text.** `dgx-render::text` draws text in X's misc-fixed 6x13
+  (`fixed`), and circles, over a finished frame. The font is public domain
+  ("Public domain font. Share and enjoy."). `scripts/font-6x13.py` makes
+  `font.rs` from its BDF, checking the licence line and the metrics. C asks
+  for Adobe Helvetica and falls back to `fixed` where the X server has none,
+  as where the golden images are made, so this is the font of C's images.
+  The circles follow `XDrawArc` at line width 1 (the pixels within half a
+  pixel of the circle). `dgx-app::title` draws both title screens with C's
+  help text, unchanged until 3.8. The axis labels X, Y and Z are drawn after
+  the frame, where C places them (`Projection::point`, cut to whole pixels as
+  C's `XPoint`). At scale factor 2 the text is twice as big and blocky, and
+  the circles are twice as wide. Goldens: the 3D and 2D title screens and all
+  11 variant-1 frames, `3d-1-axes` with its labels, match C's window images
+  pixel for pixel (`dgx-app/tests/golden_images.rs`). The smoke script starts
+  on the title screen at scale 1 and 2. A scalable font, for other sizes and
+  non-ASCII text, can come with Phase 5.
 - [ ] **3.8 In-window expression editor.** A one-line field drawn on the canvas;
   shows the error position and keeps the previous expression on error.
 
@@ -278,8 +292,8 @@ out the exact arithmetic.
   and time labels; `+`/`-` grid size (10..100); `Tab`.
 - [ ] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and
   surface iso-curves. Ported with variant 1 (`dgx-plot::overlay`); the other
-  variants draw the axes and floor grid as they are ported. Text labels wait
-  for 3.7.
+  variants draw the axes and floor grid as they are ported, with the axis
+  labels (3.7).
 - [ ] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
   `(cx, cy)(t)`, Hermite and spline with node controls, BVP solution with its
   label; pan and zoom with keys and mouse.

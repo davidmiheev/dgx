@@ -14,16 +14,17 @@ machines.
 
 ## Status
 
-Phase 3. The window opens, shows 3D variant 1 and takes the C version's keys
-and mouse ([below](#keys)). The other variants, text and the expression
-editor come next ([`docs/STEPS.md`](docs/STEPS.md)).
+Phase 3. The window opens on the title screen, shows 3D variant 1 and takes
+the C version's keys and mouse ([below](#keys)). The other variants and the
+expression editor come next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
   closures.
 - `dgx-render` rasterizes and shades a frame's draw list exactly as the C
   version does: replaying C's rasterizer commands reproduces its colour and
-  depth buffers bit for bit.
+  depth buffers bit for bit. It draws text in the font C's text falls back
+  to, so the title screens and axis labels match C's images too.
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves; its geometry and frames match C's bit
   for bit. The other plot types are still to port.
@@ -125,3 +126,8 @@ scroll up 3               # wheel clicks, up or down
 ## Licence
 
 MIT, like DGraphX. See [LICENSE](LICENSE).
+
+The text font, [`crates/dgx-render/src/font.rs`](crates/dgx-render/src/font.rs),
+is X's misc-fixed 6x13 (`fixed`), which is in the public domain ("Public
+domain font. Share and enjoy."). `scripts/font-6x13.py` makes it from the
+font's BDF file.

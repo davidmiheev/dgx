@@ -73,6 +73,14 @@ impl Canvas {
         &self.depth
     }
 
+    /// Set the colour of pixel `(x, y)`, if it is on the canvas; depth is
+    /// left alone.
+    pub(crate) fn put(&mut self, x: i64, y: i64, colour: Rgb) {
+        if (0..self.width as i64).contains(&x) && (0..self.height as i64).contains(&y) {
+            self.color[y as usize * self.width + x as usize] = colour;
+        }
+    }
+
     /// Split into bands of `rows` rows (the last band may be shorter).
     ///
     /// # Panics

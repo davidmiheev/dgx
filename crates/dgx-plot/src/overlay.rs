@@ -21,8 +21,17 @@ fn segment(sink: &mut impl Sink, a: [f64; 3], b: [f64; 3], colour: Rgb) {
     sink.segment(&Segment { a, b, colour });
 }
 
+/// The axis labels and where they go, just past each arrowhead (`axlbl` in
+/// `DrawAxes`). They are text, so the caller draws them, over the finished
+/// frame, in [`LIGHT_GREEN`] (`DrawAxisLabels`).
+pub const AXIS_LABELS: [(&str, [f64; 3]); 3] = [
+    ("X", [5.3, 0.0, 0.0]),
+    ("Y", [0.0, 5.3, 0.0]),
+    ("Z", [0.0, 0.0, 5.3]),
+];
+
 /// The three axes from -5 to 5, dashed, with a cone of rings at each
-/// positive end (`DrawAxes`). Labels are text, drawn by the caller.
+/// positive end (`DrawAxes`). Their labels are [`AXIS_LABELS`].
 pub fn axes(sink: &mut impl Sink) {
     let ring = |t: f64, phi: f64| ((t * (DEG * phi).cos()) / 2.0, (t * (DEG * phi).sin()) / 2.0);
     // The arrowheads: rings of shrinking radius, for x, then y, then z.

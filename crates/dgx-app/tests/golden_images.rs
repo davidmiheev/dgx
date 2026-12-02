@@ -1,12 +1,11 @@
 //! Whole frames against C's window images (`tests/golden/images/`): the app
-//! state is set from each scene's dump (camera, toggles, light), the
-//! [`Renderer`] draws it, and the image must match C's.
+//! state is set from each scene's dump (mode, camera, toggles, light), the
+//! [`Renderer`] draws it, and the image must be C's, pixel for pixel: the
+//! title screens of both modes, and every 3D variant 1 scene, the axis
+//! labels included.
 //!
-//! C's window image is its framebuffer plus text, so where C draws no text
-//! the frames must be identical; with text (the axis labels), within the
-//! image tolerance until text is ported (step 3.7). The images are not
-//! committed; `scripts/sync-goldens.sh` makes them. Without them the test
-//! only says so.
+//! The images are not committed; `scripts/sync-goldens.sh` makes them.
+//! Without them the test only says so.
 
 use dgx_app::Renderer;
 use dgx_app::state::{AppState, Mode};
@@ -25,7 +24,11 @@ fn state(scene: &str) -> AppState {
     let d = g.value("camera.distances");
     let c = g.value("camera.centre");
     let mut state = AppState {
-        mode: Mode::ThreeD,
+        mode: if scalar("state.dim") == 2.0 {
+            Mode::TwoD
+        } else {
+            Mode::ThreeD
+        },
         variant: scalar("state.variant") as u8,
         camera: Camera::from_parts(
             DMat3::from_cols_array_2d(&rows).transpose(),
@@ -59,17 +62,26 @@ fn scenes() -> Vec<(String, Quality)> {
             };
             let scene = scene.trim();
             let g = dgx_golden::load(scene);
-            let drawn =
-                g.value("state.dim").scalar() == 3.0 && g.value("state.variant").scalar() == 1.0;
+            let (dim, variant) = (
+                g.value("state.dim").scalar(),
+                g.value("state.variant").scalar(),
+            );
+            let drawn = variant == 0.0 || (dim == 3.0 && variant == 1.0);
             drawn.then(|| (scene.to_owned(), quality))
         })
         .collect()
 }
 
 #[test]
-fn variant_1_frames_match_c_images() {
+fn frames_match_c_images() {
     let scenes = scenes();
-    assert!(scenes.len() >= 10, "variant 1 scenes: {scenes:?}");
+    assert!(scenes.len() >= 12, "scenes: {scenes:?}");
+    for title in ["3d-0", "2d-0"] {
+        assert!(
+            scenes.iter().any(|(s, _)| s == title),
+            "no {title} in {scenes:?}"
+        );
+    }
     if image::load(&scenes[0].0).is_none() {
         eprintln!("tests/golden/images not present; run scripts/sync-goldens.sh to compare frames");
         return;
@@ -91,13 +103,7 @@ fn variant_1_frames_match_c_images() {
             pixels: canvas.color().to_vec(),
         };
         let c = image::compare(&ours, &expected, &[], exact);
-        // Only the axes draw text over variant 1: their labels.
-        let ok = if state.flags.axes {
-            image::compare(&ours, &expected, &[], Tolerance::default()).passes()
-        } else {
-            c.differing == 0
-        };
-        if !ok {
+        if c.differing != 0 {
             report.push(format!(
                 "{scene}: {} of {} pixels differ, by up to {}, in {:?}",
                 c.differing, c.compared, c.max_delta, c.bbox
