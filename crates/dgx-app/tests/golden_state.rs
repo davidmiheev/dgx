@@ -11,19 +11,25 @@
 //! - the 2D view, `view.*`, bit for bit, in both modes;
 //! - in 3D, the camera rotation, to 1e-9 (C's degree constant is truncated;
 //!   see `dgx-math/tests/golden_camera.rs`), and the camera distances and
-//!   centre exactly where the variant's camera placement is ported (the title
-//!   screen and variants 1 to 4). In 2D C keeps the 3D rotation, unused, where the
-//!   port resets it; it is not compared.
+//!   centre exactly. In 2D C keeps the 3D rotation, unused, where the port
+//!   resets it; it is not compared;
+//! - in 3D variants 6 and 7, the solver's sweeps exactly, and its grid and
+//!   error to 1e-9 (C's π is truncated; see `dgx-math/tests/golden_numerics.rs`):
+//!   the replay prepares each scene's frame ([`state::prepare`]), and solves
+//!   when C does.
 //!
 //! The polyhedron of 3D variant 4 is read from the file C's dump read,
 //! `tests/golden/data.txt`.
 
 use dgx_app::script::{self, Step};
-use dgx_app::state::{AppState, ArrowTarget, CameraMode, Mode, Spacing};
+use dgx_app::state::{self, AppState, ArrowTarget, CameraMode, Mode, Spacing};
 use dgx_golden::Golden;
 use dgx_math::Axis;
 
 const ROTATION_TOL: f64 = 1e-9;
+
+/// The solvers' grids against C's: C's π is 3.14159265358.
+const SOLVER_TOL: f64 = 1e-9;
 
 #[test]
 fn every_scene_matches_c() {
@@ -39,6 +45,8 @@ fn every_scene_matches_c() {
     for step in &steps {
         match step {
             Step::Shot(scene) => {
+                // C draws the scene: what it computes then, it does here.
+                state::prepare(&mut state);
                 errors.extend(compare(scene, &dgx_golden::load(scene), &state));
                 scenes += 1;
             }
@@ -152,16 +160,39 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
         for (k, (a, e)) in rows.as_flattened().iter().zip(expected).enumerate() {
             diff.close(&format!("camera.rotation[{k}]"), *a, *e, ROTATION_TOL);
         }
-        if state.variant <= 4 {
-            let camera = &state.camera;
-            let distances = [camera.camera_pos(), camera.screen_pos()];
-            let parts = [
-                ("camera.distances", distances.to_vec()),
-                ("camera.centre", camera.centre().to_array().to_vec()),
-            ];
-            for (name, actual) in parts {
-                for (k, (a, e)) in actual.iter().zip(&golden.value(name).data).enumerate() {
-                    diff.exact(&format!("{name}[{k}]"), *a, *e);
+        let camera = &state.camera;
+        let distances = [camera.camera_pos(), camera.screen_pos()];
+        let parts = [
+            ("camera.distances", distances.to_vec()),
+            ("camera.centre", camera.centre().to_array().to_vec()),
+        ];
+        for (name, actual) in parts {
+            for (k, (a, e)) in actual.iter().zip(&golden.value(name).data).enumerate() {
+                diff.exact(&format!("{name}[{k}]"), *a, *e);
+            }
+        }
+    }
+
+    if three_d && matches!(state.variant, 6 | 7) {
+        match &state.solve {
+            None => diff.errors.push(format!("{scene}: no solve")),
+            Some(solve) => {
+                let iterations = solve.iterations as f64;
+                diff.exact("solver.iterations", iterations, scalar("solver.iterations"));
+                diff.close(
+                    "solver.error",
+                    solve.error,
+                    scalar("solver.error"),
+                    SOLVER_TOL,
+                );
+                let expected = &golden.value("solver.grid").data;
+                diff.exact(
+                    "solver.grid size",
+                    solve.grid.values().len() as f64,
+                    expected.len() as f64,
+                );
+                for (k, (a, e)) in solve.grid.values().iter().zip(expected).enumerate() {
+                    diff.close(&format!("solver.grid[{k}]"), *a, *e, SOLVER_TOL);
                 }
             }
         }

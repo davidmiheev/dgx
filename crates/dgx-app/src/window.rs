@@ -288,6 +288,14 @@ impl Shell {
             };
             state::update(&mut self.state, resize);
         }
+        // What C computes when it draws (the polyhedron's file, a solve),
+        // once for all the commands since the last frame. A new notice goes
+        // to stderr too, as C prints it.
+        let noticed = self.state.notice.is_some();
+        state::prepare(&mut self.state);
+        if let (false, Some(notice)) = (noticed, &self.state.notice) {
+            eprintln!("dgraphx: {notice}");
+        }
         let (width, height) = (size.width as usize, size.height as usize);
         let canvas = match &mut self.canvas {
             Some(c) if (c.width(), c.height()) == (width, height) => c,
@@ -350,14 +358,9 @@ impl Shell {
     }
 
     /// Apply `command`; `input`: it comes from the user (a key, the mouse),
-    /// not from the window. A new notice goes to stderr too, as C prints it.
+    /// not from the window.
     fn apply(&mut self, event_loop: &ActiveEventLoop, command: Command, input: bool) {
-        let noticed = self.state.notice.is_some();
-        let redraw = state::update(&mut self.state, command);
-        if let (false, Some(notice)) = (noticed, &self.state.notice) {
-            eprintln!("dgraphx: {notice}");
-        }
-        match redraw {
+        match state::update(&mut self.state, command) {
             Redraw::None => {}
             Redraw::Overlay => self.pacer.changed(false, Instant::now()),
             Redraw::Frame | Redraw::Geometry => self.pacer.changed(input, Instant::now()),

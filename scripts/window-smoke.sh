@@ -11,7 +11,9 @@
 #   3. keys reach the app: `2` shows variant 2 (the tube), `3` variant 3 (the
 #      parametric surface), `4` variant 4 (the polyhedron of `--data`), `4`
 #      with the file made bad the title screen with the error under the help,
-#      also on stderr, and `1` variant 1;
+#      also on stderr, `5` the exact solution on the solver grid, `6`
+#      Seidel-Gauss's (all but the line with the time the solve took, which
+#      differs from run to run), and `1` variant 1;
 #   4. the keymap: after a sequence of keys (rotation, colour mode, toggles,
 #      distances), the window shows exactly `--dump --keys` with the same keys;
 #   5. the mouse, each against `--dump --script` with the same drags: a
@@ -67,12 +69,18 @@ start() {
     exit 1
 }
 
-# shows <name> <expected.png>: wait up to 20 s for the window to show exactly
-# the expected image (debug builds render slowly).
+# shows <name> <expected.png> [<x0,y0 x1,y1>]: wait up to 20 s for the window
+# to show exactly the expected image (debug builds render slowly), but for
+# the rectangle given, if any, blacked out in both.
 shows() {
-    local name=$1 expected=$2 diff=
+    local name=$1 expected=$2 mask=${3:-} diff=
+    if [ -n "$mask" ]; then
+        convert "$expected" -fill black -draw "rectangle $mask" "$tmp/expected.png"
+        expected=$tmp/expected.png
+    fi
     for _ in $(seq 1 40); do
         import -window "$wid" "$tmp/shot.png" 2> /dev/null &&
+            { [ -z "$mask" ] || convert "$tmp/shot.png" -fill black -draw "rectangle $mask" "$tmp/shot.png"; } &&
             diff=$(compare -metric AE "$tmp/shot.png" "$expected" null: 2>&1) &&
             { pass "$name"; return; }
         sleep 0.5
@@ -157,6 +165,10 @@ printf '1\n3  0 0 0  1 0 0  0 1 x\n' > "$data"
 dump "$tmp/bad-data-small.png" --variant 4 --size 640x480 --data "$data" 2> /dev/null
 cp tests/golden/data.txt "$data"
 dump "$tmp/v4-small.png" --variant 4 --size 640x480 --data "$data"
+dump "$tmp/v5-small.png" --variant 5 --size 640x480
+dump "$tmp/v6-small.png" --variant 6 --size 640x480
+# The solver's time: baseline 80, from x = 20.
+time_line="20,68 639,83"
 dump "$tmp/v1-hidpi.png" --variant 1 --size 400x350 --scale 2
 # Shift (L, plus) and Ctrl included; the second Control_L returns to 3D, and
 # `1` places the camera again, before the rest.
@@ -199,6 +211,8 @@ distinct key-3 "$tmp/v2-small.png" "$tmp/v3-small.png"
 distinct key-4 "$tmp/v3-small.png" "$tmp/v4-small.png"
 dump "$tmp/title-small.png" --size 640x480
 distinct "bad data" "$tmp/title-small.png" "$tmp/bad-data-small.png"
+distinct key-5 "$tmp/v4-small.png" "$tmp/v5-small.png"
+distinct key-6 "$tmp/v5-small.png" "$tmp/v6-small.png"
 
 DGRAPHX_TRACE=1 start --data "$data"
 shows title "$tmp/title.png"
@@ -220,6 +234,10 @@ if grep -q "^dgraphx: bad $data: line 2: expected z of vertex 3 of face 1" "$tmp
 else
     fail "bad data on stderr"
 fi
+key 5
+shows key-5 "$tmp/v5-small.png"
+key 6
+shows key-6 "$tmp/v6-small.png" "$time_line"
 key 1
 shows key-1 "$tmp/v1-small.png"
 # shellcheck disable=SC2086 # one word per key

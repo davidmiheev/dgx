@@ -13,15 +13,18 @@ pub mod keymap;
 pub mod mouse;
 pub mod pacing;
 pub mod script;
+pub mod solve;
 pub mod state;
 pub mod title;
 #[cfg(feature = "window")]
 pub mod window;
 
 use dgx_expr::Slot;
+use dgx_math::solvers::Grid;
 use dgx_plot::overlay::AXIS_LABELS;
 use dgx_plot::{
-    Eye, ParametricSurface, Polytope, Projector, Quality, Style, Surface, Tube, parametric, tube,
+    Eye, GridSurface, ParametricSurface, Polytope, Projector, Quality, Style, Surface, Tube,
+    parametric, tube,
 };
 use dgx_render::palette::{self, Spec, named};
 use dgx_render::{Canvas, DrawList, PALETTE_LEN, Projection, Rgb, Shading, Viewport};
@@ -59,6 +62,7 @@ pub struct Renderer {
     tube: Option<(u64, Tube)>,
     parametric: Option<(u64, ParametricSurface)>,
     polytope: Option<(u64, Polytope)>,
+    grid: Option<(u64, GridSurface)>,
 }
 
 impl Renderer {
@@ -72,9 +76,11 @@ impl Renderer {
     /// size in logical pixels.
     ///
     /// Drawn so far: the title screens (variant 0), with the
-    /// [`notice`](AppState::notice) if any, and 3D variants 1 to 4.
-    /// Everything else, and a hidden plot (`Backspace`), is a blank frame.
-    /// The expression editor, while open, goes over the bottom of the frame.
+    /// [`notice`](AppState::notice) if any, and all of 3D mode, the solver
+    /// grids (variants 5 to 7) with C's lines at the top left. Everything
+    /// else, and a hidden plot (`Backspace`), is a blank frame, but for the
+    /// solver's lines. The expression editor, while open, goes over the
+    /// bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
             (mode, 0) => {
@@ -87,7 +93,16 @@ impl Renderer {
             (Mode::ThreeD, 2) if state.flags.plot => self.tube(state, quality, scale, canvas),
             (Mode::ThreeD, 3) if state.flags.plot => self.parametric(state, quality, scale, canvas),
             (Mode::ThreeD, 4) if state.flags.plot => self.polytope(state, quality, scale, canvas),
+            (Mode::ThreeD, 5..=7) if state.flags.plot => self.grid(state, quality, scale, canvas),
             _ => canvas.clear(BACKGROUND),
+        }
+        if state.mode == Mode::ThreeD {
+            // Over the plot, or where it would be.
+            let text = text_scale(scale);
+            let at = |v: i64| (v as f64 * scale).round() as i64;
+            for (line, y) in solve::labels(state).iter().zip((20..).step_by(20)) {
+                canvas.draw_text(at(20), at(y), line, named::LIGHT_GREEN, text);
+            }
         }
         if let Some(editor) = &state.editor {
             editor::draw(editor, scale, canvas);
@@ -228,6 +243,54 @@ impl Renderer {
         frame(state, palette, scale, canvas, false, |eye, projector| {
             polytope.draw(&style, eye, palette, projector);
         });
+    }
+
+    /// 3D variants 5 to 7: the exact solution, or what the solver left, on
+    /// the `ngrid` x `ngrid` grid (`DrawLinear3D(fval, ngrid, BLUE, ...)`).
+    /// Blank while a solver has no result.
+    fn grid(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
+        let epoch = state.epoch;
+        if self.grid.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            let surface = match (state.variant, &state.solve) {
+                (5, _) => {
+                    let exact = Grid::exact(state.ngrid);
+                    Some(GridSurface::new(exact.values(), exact.n()))
+                }
+                (_, Some(solve)) => Some(GridSurface::new(solve.grid.values(), solve.grid.n())),
+                (_, None) => None,
+            };
+            self.grid = surface.map(|surface| (epoch, surface));
+        }
+        let Some((_, surface)) = &self.grid else {
+            canvas.clear(BACKGROUND);
+            return;
+        };
+        // SetShadingColor(GREEN, BLUE or RED), then pallette(BLUE, BLACK, 1,
+        // 64): always lit.
+        let shading = match state.variant {
+            5 => named::GREEN,
+            6 => named::BLUE,
+            _ => named::RED,
+        };
+        let spec = Spec {
+            mode: palette::Mode::Lit,
+            first: named::BLUE,
+            second: named::BLACK,
+            shading,
+            rows: 64,
+        };
+        let style = style(state, quality);
+        let palette = self.palette.get(&spec);
+        frame(
+            state,
+            palette,
+            scale,
+            canvas,
+            state.flags.axes,
+            |eye, projector| {
+                surface.draw(&style, eye, palette, projector);
+            },
+        );
     }
 }
 

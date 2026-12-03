@@ -368,12 +368,44 @@ out the exact arithmetic.
   variant-4 scene. The smoke script checks `4` shows the polyhedron of
   `--data`, and that `4` again, with the file made bad, shows the title
   screen with the message.
-- [ ] **4.4 Variants 5-7:** solver grids with grid size, error, iteration count
+- [x] **4.4 Variants 5-7:** solver grids with grid size, error, iteration count
   and time labels; `+`/`-` grid size (10..100); `Tab`.
-- [ ] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and
+  `dgx-plot::GridSurface`: `new` takes an `n` x `n` grid of heights over
+  [-5, 5]², scales them to a height of 5 about their middle and gives each
+  corner a normal from differences across its neighbours (one-sided at the
+  edges); `draw` emits two triangles per cell, the axes and the floor grid
+  half a unit under the lowest corner. Always lit, in C's blue-black palette
+  shaded green (5), blue (6) or red (7), per pixel or flat (`P`); `L` does
+  not apply. Coarse frames take every second row and column, the last cell
+  stretching to the edge. The app shows the exact solution (5), or solves
+  with Seidel-Gauss (6) or Richardson (7) from `dgx-math::solvers` with the
+  grid size, `Tab`'s coefficient (1, 0.1, 0.01) and `iters`, and writes C's
+  lines at the top left: method and grid size, then error, sweeps and time,
+  cut (not rounded) to five decimals as C's `dtoa` does. The labels stay
+  when `Backspace` hides the grid. The camera is always placed at C's
+  `(10, 20)`. Solving follows C's `key_11`: `update` only marks the state,
+  and `state::prepare`, before each frame, reads `data.txt` (variant 4) or
+  solves (6, 7) once for all the keys pressed since the last frame. Not kept
+  from C: the time is
+  wall time, where C's is CPU time (`clock()`), and `dtoa`'s `00.00000` for
+  errors under 0.00001 is `0.00000`. C's π is `3.14159265358`, the port's
+  exact, so grids and errors differ from C's by less than 1e-12; the labels
+  and iteration counts agree. Goldens: C's dump script gained `3d-6-coarse`,
+  `3d-6-flat`, `3d-6-height-axes` (with `L`, which changes nothing),
+  `3d-6-tab` and `3d-6-hidden`, and `3d-5` and `3d-7` became raster scenes;
+  the six raster scenes' geometry matches C's `.geom` bit for bit and renders
+  C's colour and depth buffers bit for bit
+  (`dgx-plot/tests/golden_grid_surface.rs`); the frames match C's window
+  images, labels included, outside the time line; the state replay matches
+  C's camera, iteration counts, grid size and grid and error to 1e-9 at every
+  scene. The smoke script checks `5` and `6` show the grids with their
+  labels, the time line left out.
+- [x] **4.5 Overlays:** axes, floor grid, marching-squares floor contours and
   surface iso-curves. Ported with variant 1 (`dgx-plot::overlay`); the other
-  variants draw the axes and floor grid as they are ported, with the axis
-  labels (3.7).
+  variants draw the axes and floor grid as they were ported, with the axis
+  labels (3.7), so done with 4.4: variants 1 to 3 and 5 to 7 draw both,
+  variant 4 the floor grid only (C draws no axes there), and the contours
+  and iso-curves are variant 1's alone, as in C.
 - [ ] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
   `(cx, cy)(t)`, Hermite and spline with node controls, BVP solution with its
   label; pan and zoom with keys and mouse.

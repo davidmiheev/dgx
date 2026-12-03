@@ -1,9 +1,11 @@
 //! Application state and the commands that change it.
 //!
-//! `update` is pure but for one thing, reading the polyhedron's file
-//! ([`AppState::data_path`]) when 3D variant 4 is shown, so the keymap and
-//! mode logic are unit-tested without a window, and `tests/golden_state.rs`
-//! replays C's scene script through them.
+//! `update` is pure, so the keymap and mode logic are unit-tested without a
+//! window, and `tests/golden_state.rs` replays C's scene script through them.
+//! What C does when it draws a frame after `key_11` is set
+//! ([`AppState::recompute`]), reading the polyhedron's file for 3D variant 4
+//! and timing a solve for variants 6 and 7, is [`prepare`], run before each
+//! frame: as in C, any number of commands between two frames make one.
 //! The fields mirror C's globals (named in each doc), with C's start-up
 //! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
 
@@ -17,6 +19,7 @@ use dgx_math::{Axis, Camera, Plane};
 use dgx_plot::polytope::{self, Face};
 
 use crate::editor::{self, Edit, Editor, Target};
+use crate::solve::{self, Solve};
 
 /// The window size in logical pixels until the window says otherwise
 /// (`WND_WDT`, `WND_HGT` in C), and the size of the golden frames.
@@ -186,10 +189,12 @@ pub struct AppState {
     pub data_path: PathBuf,
     /// The polyhedron of 3D variant 4, as last read from [`Self::data_path`].
     pub faces: Vec<Face>,
-    /// Read [`Self::data_path`] again when 3D variant 4 is next shown
-    /// (`key_11` in C): set at start-up and by what makes C solve again,
-    /// selecting variants 4 to 7, `+`, `-`, `Tab` and a new `iters`.
-    pub reload_data: bool,
+    /// Read [`Self::data_path`] again, or solve again, when 3D variant 4, 6
+    /// or 7 is next shown (`key_11` in C): set at start-up and by selecting
+    /// variants 4 to 7, `+`, `-`, `Tab` and a new `iters`.
+    pub recompute: bool,
+    /// What the solver of 3D variant 6 or 7 left, the last time it ran.
+    pub solve: Option<Solve>,
     /// Why the title screen is back: the polyhedron's file is missing or
     /// bad (C prints it in the terminal). Selecting a variant or a mode
     /// clears it.
@@ -222,7 +227,8 @@ impl Default for AppState {
             auto_place: true,
             data_path: PathBuf::from("data.txt"),
             faces: Vec::new(),
-            reload_data: true,
+            recompute: true,
+            solve: None,
             notice: None,
         }
     }
@@ -342,8 +348,7 @@ pub enum Redraw {
 ///
 /// C places it from the draw function on every frame while `key == 0`
 /// ([`AppState::auto_place`]). The placement only changes with the variant
-/// and its functions, so the port places it when either changes. Variants 5
-/// to 7 come with the rest of Phase 4.
+/// and its functions, so the port places it when either changes.
 fn placement(state: &AppState) -> Option<(f64, f64)> {
     let (near, far) = match (state.mode, state.variant) {
         // DrawGraph3DX over [-5, 5].
@@ -361,6 +366,8 @@ fn placement(state: &AppState) -> Option<(f64, f64)> {
         }
         // DrawPolytope: InitCameraPosition(5, 2), whatever the polyhedron.
         (Mode::ThreeD, 4) => return Some((5.0, 2.0)),
+        // DrawLinear3D: InitCameraPosition(10, 20), whatever the grid.
+        (Mode::ThreeD, 5..=7) => return Some((10.0, 20.0)),
         _ => return None,
     };
     Some((near + 5.0, 2.0 * (near - far)))
@@ -394,11 +401,9 @@ fn read_error(path: &Path, err: &io::Error) -> String {
     }
 }
 
-/// Read the polyhedron of 3D variant 4, as C does when it draws the frame
-/// after `key_11` is set. A missing or bad file returns to the title screen
-/// with a [`notice`](AppState::notice).
+/// Read the polyhedron of 3D variant 4. A missing or bad file returns to the
+/// title screen with a [`notice`](AppState::notice).
 fn load_data(state: &mut AppState) -> Redraw {
-    state.reload_data = false;
     let path = &state.data_path;
     let faces = std::fs::read_to_string(path)
         .map_err(|err| read_error(path, &err))
@@ -420,17 +425,35 @@ fn load_data(state: &mut AppState) -> Redraw {
     }
 }
 
-/// Apply `command` to `state`, then read the polyhedron's file if 3D
-/// variant 4 is to be shown and C would read it.
+/// Apply `command` to `state`. A command that leaves work for [`prepare`]
+/// asks for a frame at least.
 pub fn update(state: &mut AppState, command: Command) -> Redraw {
-    let redraw = apply(state, command);
-    if redraw != Redraw::Quit
-        && (state.mode, state.variant) == (Mode::ThreeD, 4)
-        && state.reload_data
-    {
+    match apply(state, command) {
+        Redraw::None if pending(state) => Redraw::Frame,
+        redraw => redraw,
+    }
+}
+
+/// The plot shown is to be computed again: [`prepare`] has work.
+fn pending(state: &AppState) -> bool {
+    state.recompute && state.mode == Mode::ThreeD && matches!(state.variant, 4 | 6 | 7)
+}
+
+/// Before a frame, do what C does when it draws one after `key_11` is set
+/// ([`AppState::recompute`]): read the polyhedron's file for 3D variant 4,
+/// or run the solver of variant 6 or 7 and time it. [`Redraw::None`] when
+/// there is nothing to do.
+pub fn prepare(state: &mut AppState) -> Redraw {
+    if !pending(state) {
+        return Redraw::None;
+    }
+    state.recompute = false;
+    if state.variant == 4 {
         return load_data(state);
     }
-    redraw
+    state.solve = solve::run(state);
+    state.epoch += 1;
+    Redraw::Geometry
 }
 
 fn apply(state: &mut AppState, command: Command) -> Redraw {
@@ -440,7 +463,7 @@ fn apply(state: &mut AppState, command: Command) -> Redraw {
             state.variant = n;
             state.notice = None;
             if n >= 4 {
-                state.reload_data = true;
+                state.recompute = true;
             }
             state.auto_place = true;
             place(state);
@@ -557,13 +580,13 @@ fn apply(state: &mut AppState, command: Command) -> Redraw {
         Command::SetSpacing(_) => Redraw::None,
         Command::CycleCoefficient => {
             state.coefficient = state.coefficient % 3 + 1;
-            state.reload_data = true;
+            state.recompute = true;
             state.epoch += 1;
             Redraw::Geometry
         }
         Command::SolverGrid(dir) => {
             // C solves again, and reads the polyhedron again, at the limits too.
-            state.reload_data = true;
+            state.recompute = true;
             match step(state.ngrid, dir, NGRID_RANGE) {
                 Some(n) => {
                     state.ngrid = n;
@@ -632,14 +655,46 @@ mod tests {
     fn variants_4_to_7_recompute_on_selection() {
         let mut state = AppState::default();
         assert_eq!(
-            update(&mut state, Command::SelectVariant(6)),
+            shown(&mut state, Command::SelectVariant(6)),
             Redraw::Geometry
         );
+        let first = state.solve.clone().unwrap();
         assert_eq!(
-            update(&mut state, Command::SelectVariant(6)),
+            shown(&mut state, Command::SelectVariant(6)),
             Redraw::Geometry
         );
-        assert_eq!(state.epoch, 2);
+        // Solved again: the same grid, timed again.
+        let second = state.solve.clone().unwrap();
+        assert_eq!(
+            (&first.grid, first.iterations),
+            (&second.grid, second.iterations)
+        );
+        assert!(!state.recompute);
+        // The selection and the solve each move the epoch.
+        assert_eq!(state.epoch, 4);
+    }
+
+    #[test]
+    fn commands_between_two_frames_make_one_solve() {
+        let mut state = AppState::default();
+        shown(&mut state, Command::SelectVariant(7));
+        let before = state.solve.clone().unwrap();
+        for _ in 0..3 {
+            assert_eq!(update(&mut state, Command::SolverGrid(1)), Redraw::Geometry);
+        }
+        update(&mut state, Command::CycleCoefficient);
+        // Not solved yet: the next frame solves, once, for all of them.
+        assert_eq!(state.solve.as_ref().unwrap().grid.n(), 10);
+        assert_eq!(prepare(&mut state), Redraw::Geometry);
+        let after = state.solve.clone().unwrap();
+        assert_eq!(after.grid.n(), 13);
+        assert_ne!(after.iterations, before.iterations);
+        assert_eq!(prepare(&mut state), Redraw::None);
+        // At the largest grid `+` still solves again, as C.
+        state.ngrid = NGRID_RANGE.1;
+        assert_eq!(update(&mut state, Command::SolverGrid(1)), Redraw::Frame);
+        assert_eq!(prepare(&mut state), Redraw::Geometry);
+        assert_eq!(state.solve.unwrap().grid.n(), NGRID_RANGE.1);
     }
 
     #[test]
@@ -877,12 +932,21 @@ mod tests {
         path
     }
 
+    /// Apply `command` and prepare the next frame, as the window does:
+    /// what the frame's preparation asks for, else what the command did.
+    fn shown(state: &mut AppState, command: Command) -> Redraw {
+        match (update(state, command), prepare(state)) {
+            (redraw, Redraw::None) => redraw,
+            (_, prepared) => prepared,
+        }
+    }
+
     fn select_polytope(path: PathBuf) -> (AppState, Redraw) {
         let mut state = AppState {
             data_path: path,
             ..AppState::default()
         };
-        let redraw = update(&mut state, Command::SelectVariant(4));
+        let redraw = shown(&mut state, Command::SelectVariant(4));
         (state, redraw)
     }
 
@@ -893,7 +957,7 @@ mod tests {
         let (state, redraw) = select_polytope(dgx_golden::dir().join("data.txt"));
         assert_eq!(redraw, Redraw::Geometry);
         assert_eq!((state.variant, state.faces.len()), (4, 12));
-        assert!(!state.reload_data);
+        assert!(!state.recompute);
         assert_eq!(state.notice, None);
         // InitCameraPosition(5, 2).
         assert_eq!(distances(&state), (7.0, 5.0));
@@ -922,7 +986,7 @@ mod tests {
         // Fixed, the file is read again when the variant is selected again,
         // and the notice goes.
         std::fs::write(&path, TRIANGLE).unwrap();
-        update(&mut state, Command::SelectVariant(4));
+        shown(&mut state, Command::SelectVariant(4));
         assert_eq!(
             (state.variant, state.faces.len(), &state.notice),
             (4, 1, &None)
@@ -944,17 +1008,17 @@ mod tests {
         let (mut state, _) = select_polytope(path.clone());
         std::fs::write(&path, "2\n3  0 0 0  1 0 0  0 1 0\n3  0 0 0  0 1 0  0 0 1\n").unwrap();
         // Moving the camera does not read it.
-        update(&mut state, Command::Distance(1.0));
+        shown(&mut state, Command::Distance(1.0));
         assert_eq!(state.faces.len(), 1);
-        // `-` at the smallest grid still does, as C.
+        // `-` at the smallest grid still does, as C: the command asks for a
+        // frame, and the frame reads it.
         let epoch = state.epoch;
-        assert_eq!(
-            update(&mut state, Command::SolverGrid(-1)),
-            Redraw::Geometry
-        );
+        assert_eq!(update(&mut state, Command::SolverGrid(-1)), Redraw::Frame);
+        assert_eq!(state.faces.len(), 1);
+        assert_eq!(prepare(&mut state), Redraw::Geometry);
         assert_eq!((state.faces.len(), state.epoch), (2, epoch + 1));
         std::fs::write(&path, "oops").unwrap();
-        update(&mut state, Command::CycleCoefficient);
+        shown(&mut state, Command::CycleCoefficient);
         assert_eq!(state.variant, 0);
         assert!(state.notice.is_some());
         std::fs::remove_file(path).unwrap();
@@ -967,11 +1031,11 @@ mod tests {
             ..AppState::default()
         };
         for n in [1, 5, 6, 7] {
-            update(&mut state, Command::SelectVariant(n));
+            shown(&mut state, Command::SelectVariant(n));
             assert_eq!((state.variant, &state.notice), (n, &None));
         }
-        update(&mut state, Command::ToggleMode);
-        update(&mut state, Command::SelectVariant(4));
+        shown(&mut state, Command::ToggleMode);
+        shown(&mut state, Command::SelectVariant(4));
         assert_eq!(
             (state.mode, state.variant, &state.notice),
             (Mode::TwoD, 4, &None)

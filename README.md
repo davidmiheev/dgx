@@ -14,9 +14,9 @@ machines.
 
 ## Status
 
-Phase 4. The window opens on the title screen, shows 3D variants 1 to 4,
-takes the C version's keys and mouse ([below](#keys)) and edits the
-expressions in the window. The other variants come next
+Phase 4. The window opens on the title screen, shows all of 3D mode
+(variants 1 to 7), takes the C version's keys and mouse ([below](#keys)) and
+edits the expressions in the window. 2D mode comes next
 ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
@@ -29,9 +29,10 @@ expressions in the window. The other variants come next
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves, variant 2, the tube along
   `(cx, cy, cz)(t)`, variant 3, the parametric surface
-  `(px, py, pz)(t, s)`, and variant 4, the polyhedron read from a file
-  ([below](#the-polyhedron)); their geometry and frames match C's bit for
-  bit. The other plot types are still to port.
+  `(px, py, pz)(t, s)`, variant 4, the polyhedron read from a file
+  ([below](#the-polyhedron)), and variants 5 to 7, the solver grids
+  ([below](#the-solvers)); their geometry and frames match C's bit for bit.
+  The 2D plots are still to port.
 - `dgx-app` holds the state, its commands and the keymap, renders frames,
   and shows them in a window (winit + softbuffer) or writes them to a file.
   Replaying the C version's scene script through the keymap gives the same
@@ -130,6 +131,19 @@ shows without restarting. If it is missing or wrong, the title screen comes
 back and says why, in a bar at the bottom, and on stderr: for example
 `bad data.txt: line 2: expected z of vertex 3 of face 1, a finite number, not "x"`.
 `tests/golden/data.txt` is the C version's dodecahedron.
+
+## The solvers
+
+3D variants 5 to 7 solve a boundary value problem on the unit square,
+`c (-Δu) + (1 + sin(y²)) u = g`, whose exact solution is known
+(`dgx-math::solvers`): variant 5 shows that solution, 6 the Seidel-Gauss
+result and 7 Richardson iteration's, on an `n` x `n` grid (10 at first; `+`
+and `-` change it by one, from 10 to 100), scaled to fit. `Tab` steps the
+coefficient `c` through 1, 0.1 and 0.01, and `iters` (edited with `i`, 1000
+at first) caps the sweeps. The top left says the method and grid size and,
+for the solvers, the largest error against the exact solution, the sweeps
+taken and the time, as the C version does; numbers are cut, not rounded, to
+five decimals. The time is wall time, where the C version's is CPU time.
 
 ## Mouse
 

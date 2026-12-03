@@ -111,7 +111,10 @@ fn window_images_match_their_framebuffers_within_tolerance() {
         );
         // Only these scenes draw text over the 3D frame: axis labels, and
         // the solver's grid size, error and iteration count.
-        let has_text = matches!(scene, "3d-1-axes" | "3d-2-axes" | "3d-3-axes" | "3d-6");
+        let has_text = matches!(scene, "3d-1-axes" | "3d-2-axes" | "3d-3-axes")
+            || ["3d-5", "3d-6", "3d-7"]
+                .iter()
+                .any(|solver| scene.starts_with(solver));
         assert_eq!(c.differing > 0, has_text, "{scene}: {:?}", c.bbox);
         assert!(
             c.passes(),

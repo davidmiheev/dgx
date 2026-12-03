@@ -6,20 +6,21 @@
 //! current camera into a [`Sink`]: [`Geometry`] keeps them, [`Projector`]
 //! turns them into draw-list commands. The output matches the C version's
 //! dumped geometry exactly (`tests/golden_surface.rs`, `tests/golden_tube.rs`,
-//! `tests/golden_parametric.rs`, `tests/golden_polytope.rs`).
+//! `tests/golden_parametric.rs`, `tests/golden_polytope.rs`,
+//! `tests/golden_grid_surface.rs`).
 //!
-//! Ported so far: [`Surface`], 3D variant 1, with the [`overlay`]s it draws,
-//! [`Tube`], 3D variant 2, [`ParametricSurface`], 3D variant 3, and
-//! [`Polytope`], 3D variant 4, with the `data.txt` reader
-//! ([`polytope::parse`]). To come (Phase 4 in `docs/STEPS.md`), with the C
-//! functions:
+//! Ported so far, all of 3D mode: [`Surface`], variant 1, with the
+//! [`overlay`]s it draws, [`Tube`], variant 2, [`ParametricSurface`],
+//! variant 3, [`Polytope`], variant 4, with the `data.txt` reader
+//! ([`polytope::parse`]), and [`GridSurface`], the solver grids of variants
+//! 5 to 7. To come (Phase 4 in `docs/STEPS.md`), with the C functions:
 //!
 //! | Plot | C | Notes |
 //! |---|---|---|
-//! | solver grids | `DrawLinear3D` | variants 5-7 |
 //! | 2D graphs | `DrawGraph2D`, `DrawParametric2D` | 2D mode |
 
 pub mod eye;
+pub mod grid_surface;
 pub mod overlay;
 pub mod parametric;
 pub mod polytope;
@@ -28,6 +29,7 @@ pub mod surface;
 pub mod tube;
 
 pub use eye::Eye;
+pub use grid_surface::GridSurface;
 pub use parametric::ParametricSurface;
 pub use polytope::Polytope;
 pub use scene::{Geometry, Projector, Segment, Sink, Triangle};
