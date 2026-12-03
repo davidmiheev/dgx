@@ -2,27 +2,28 @@
 //! `docs/STEPS.md`).
 //!
 //! Replays `tests/golden/scenes.txt` from the start, as C's headless dump
-//! does, through [`script::play`]: keys through the keymap, drags and wheel
-//! clicks through the mouse map, as the window delivers them. Left-drags turn
-//! the view with C's trackball (`t`; the port starts with a turntable,
-//! decision 0003). At each scene, the state must match C's dump:
+//! does, through [`script::replay`]: keys through the keymap, drags and wheel
+//! clicks through the mouse map, as the window delivers them, with a frame
+//! prepared after each (`state::prepare`). Left-drags turn the view with
+//! C's trackball (`t`; the port starts with a turntable, decision 0003). At
+//! each scene, the state must match C's dump:
 //!
 //! - every `state.*` value the port has, exactly;
-//! - the 2D view, `view.*`, bit for bit, in both modes;
+//! - the 2D view, `view.*`, bit for bit, in both modes, and the level of the
+//!   2D grid and the window it was set at, `view.grid`, in 2D;
 //! - in 3D, the camera rotation, to 1e-9 (C's degree constant is truncated;
 //!   see `dgx-math/tests/golden_camera.rs`), and the camera distances and
 //!   centre exactly. In 2D C keeps the 3D rotation, unused, where the port
 //!   resets it; it is not compared;
 //! - in 3D variants 6 and 7, the solver's sweeps exactly, and its grid and
 //!   error to 1e-9 (C's π is truncated; see `dgx-math/tests/golden_numerics.rs`):
-//!   the replay prepares each scene's frame ([`state::prepare`]), and solves
-//!   when C does.
+//!   the replay solves when C does.
 //!
 //! The polyhedron of 3D variant 4 is read from the file C's dump read,
 //! `tests/golden/data.txt`.
 
 use dgx_app::script::{self, Step};
-use dgx_app::state::{self, AppState, ArrowTarget, CameraMode, Mode, Spacing};
+use dgx_app::state::{AppState, ArrowTarget, CameraMode, Mode, Spacing};
 use dgx_golden::Golden;
 use dgx_math::Axis;
 
@@ -45,12 +46,10 @@ fn every_scene_matches_c() {
     for step in &steps {
         match step {
             Step::Shot(scene) => {
-                // C draws the scene: what it computes then, it does here.
-                state::prepare(&mut state);
                 errors.extend(compare(scene, &dgx_golden::load(scene), &state));
                 scenes += 1;
             }
-            step => script::play(&mut state, step),
+            step => script::replay(&mut state, step),
         }
     }
     assert_eq!(scenes, dgx_golden::scene_names(&text).len());
@@ -151,6 +150,14 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
     for (name, actual) in view {
         for (k, (a, e)) in actual.iter().zip(&golden.value(name).data).enumerate() {
             diff.exact(&format!("{name}[{k}]"), *a, *e);
+        }
+    }
+    if !three_d {
+        // C keeps the level in 3D, and across Ctrl, where the port resets it.
+        let plane = &state.plane;
+        let grid = [&[f64::from(plane.level())][..], &plane.grid()].concat();
+        for (k, (a, e)) in grid.iter().zip(&golden.value("view.grid").data).enumerate() {
+            diff.exact(&format!("view.grid[{k}]"), *a, *e);
         }
     }
 

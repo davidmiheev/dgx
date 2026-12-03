@@ -406,9 +406,39 @@ out the exact arithmetic.
   labels (3.7), so done with 4.4: variants 1 to 3 and 5 to 7 draw both,
   variant 4 the floor grid only (C draws no axes there), and the contours
   and iso-curves are variant 1's alone, as in C.
-- [ ] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
+- [x] **4.6 2D mode:** viewport mapping, grid and axes, graph of `f`, parametric
   `(cx, cy)(t)`, Hermite and spline with node controls, BVP solution with its
-  label; pan and zoom with keys and mouse.
+  label; pan and zoom with keys and mouse. C draws 2D frames with Xlib, not
+  through its framebuffer, so `dgx-render::xdraw` ports what the X server
+  (`Xvfb` 21.1, where the golden images are made) does with C's requests:
+  thin lines (Bresenham, no bias, both ends), the default 4-on-4-off dashes,
+  wide lines with butt caps (`miWideSegment`), convex polygons
+  (`miFillConvexPoly`), and coordinates cut to 16 bits; checked against
+  `Xvfb` on 22,000 random primitives while porting. `dgx-plot::plane` maps
+  the plane to the window as C's `invmap` does, through gcc's `double` to
+  `short` conversion, so far points wrap as in C, and draws C's axes, grid
+  lines, segment and node marks, graph of `f`, interpolants, curve and BVP
+  polyline, sampling every `1e-3` by repeated addition and keeping segments
+  with both ends strictly in view. The grid level (`DrawGrid`'s `key_1`) is
+  `dgx-math::Plane`'s: lines `2^-level` units apart, a step towards the view
+  per frame (`Plane::follow_grid`, in `state::prepare`), kept on resize. The
+  app draws variants 1 to 5 in C's order, the BVP label as C writes it
+  (`100sin(20x)`). At a display scale other than 1 the fixed sizes scale and
+  thin lines stay one pixel. Not kept from C: the grid level resets on
+  `Ctrl` (C keeps it, so its grid spacing is off after zooming), more than
+  64 BVP segments take the palette's last row (C reads past it), and an axis
+  with more than 65536 grid lines across the view gets none. In the window
+  the grid level steps once per frame, for all events since the last;
+  `script::replay` (`--keys`, `--script`, the golden tests) prepares a frame
+  after each event, as C's dump redraws after each. Goldens: C's dump script
+  gained the grid lines at three zoom levels (`2d-3-grid`, `2d-3-grid-in`,
+  `2d-3-grid-out`), `Backspace` in variants 1, 3 and 4, a node on the pole
+  of `f` with the marks on, and the BVP on 20 nodes,
+  and C's dump writes `view.grid`, the level and the window it was set at;
+  all 25 2D frames match C's window images pixel for pixel, and the state
+  replay matches `view.grid` bit for bit at every 2D scene. The smoke script
+  checks 2D variants 1, 4 and 5 in the window, with the grid lines and node
+  marks, a drag panning, and 2D mode at scale factor 2.
 - [ ] **4.7 Start-up options:** replace the unreachable stdin prompts with CLI
   flags or in-app settings (open decision).
 - [ ] **4.8 Parity review.** Image goldens for every variant; frame times against

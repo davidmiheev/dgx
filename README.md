@@ -14,10 +14,10 @@ machines.
 
 ## Status
 
-Phase 4. The window opens on the title screen, shows all of 3D mode
-(variants 1 to 7), takes the C version's keys and mouse ([below](#keys)) and
-edits the expressions in the window. 2D mode comes next
-([`docs/STEPS.md`](docs/STEPS.md)).
+Phase 4. The window opens on the title screen, shows every variant of both
+modes, 2D ([below](#2d-mode)) and 3D, takes the C version's keys and mouse
+([below](#keys)) and edits the expressions in the window. Start-up options
+and a parity review come next ([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -25,14 +25,16 @@ edits the expressions in the window. 2D mode comes next
 - `dgx-render` rasterizes and shades a frame's draw list exactly as the C
   version does: replaying C's rasterizer commands reproduces its colour and
   depth buffers bit for bit. It draws text in the font C's text falls back
-  to, so the title screens and axis labels match C's images too.
+  to, so the title screens and axis labels match C's images too, and lines
+  and polygons as the X server draws them, for 2D mode.
 - `dgx-plot` draws 3D variant 1, the surface `z = u(x, y)` with its axes,
   floor grid, contours and iso-curves, variant 2, the tube along
   `(cx, cy, cz)(t)`, variant 3, the parametric surface
   `(px, py, pz)(t, s)`, variant 4, the polyhedron read from a file
   ([below](#the-polyhedron)), and variants 5 to 7, the solver grids
   ([below](#the-solvers)); their geometry and frames match C's bit for bit.
-  The 2D plots are still to port.
+  It draws 2D mode as the C version draws it with Xlib, and those frames
+  match C's images pixel for pixel.
 - `dgx-app` holds the state, its commands and the keymap, renders frames,
   and shows them in a window (winit + softbuffer) or writes them to a file.
   Replaying the C version's scene script through the keymap gives the same
@@ -44,8 +46,8 @@ edits the expressions in the window. 2D mode comes next
 |---|---|---|
 | [`dgx-math`](crates/dgx-math) | camera and rotations, 2D view, interpolation, solvers | `DX.c`, `interpolation.c`, `DGraphX.c` |
 | [`dgx-expr`](crates/dgx-expr) | expression slots, compiled to thread-safe closures | tinyexpr, `compile_functions` |
-| [`dgx-render`](crates/dgx-render) | canvas, clipping, raster, shading | `FB_*` in `Xfun.c`, `rasterTriA` |
-| [`dgx-plot`](crates/dgx-plot) | tessellation per plot type, caches | `DrawGraph3DX`, `ParametricCurve3D`, ... |
+| [`dgx-render`](crates/dgx-render) | canvas, clipping, raster, shading; X lines and polygons | `FB_*` in `Xfun.c`, `rasterTriA`; the X server's `fb` and `mi` |
+| [`dgx-plot`](crates/dgx-plot) | tessellation per 3D plot type, caches; 2D drawing | `DrawGraph3DX`, `ParametricCurve3D`, ..., `DrawGraph2D`, `DrawGrid`, ... |
 | [`dgx-app`](crates/dgx-app) | `AppState`, `Command`, `update`, keymap, the `dgraphx` binary | `DGraphX.c` key handling, `DrawWindow` |
 | [`dgx-golden`](crates/dgx-golden) | reader for the golden data (test support) | |
 
@@ -111,6 +113,22 @@ screen shows (`u(x, y)` for the surface, `f(x)` in 2D). While it is open, keys t
 `Enter` applies the text; if it does not compile, the field stays open with the error marked,
 and the plot keeps the previous expression. `Esc` closes the field and changes nothing. The C
 version asks in the terminal instead.
+
+## 2D mode
+
+`Ctrl` switches to 2D mode, a hundred pixels to the unit, centred on the
+origin. Variants 1 and 2 interpolate `f` (`10/x/x - 9/x` at first) on `[-5, 5]` with
+a Hermite cubic (blue) or a cubic spline (magenta), over the graph of `f`
+(red); variant 3 is the graph alone; variant 4 the curve `(cx, cy)(t)` for
+`t` from 0 to 2π (magenta); variant 5 the boundary value problem
+`-u'' + 6u = g` on `[0, 1]`, with `u(0) = 0` and an integral condition,
+solved by shooting on the nodes and drawn from red to blue, its equation at
+the top left (`Tab` picks `g`). `n` and `b` add and remove nodes (2 to
+100), `8` and `9` place them evenly or at Chebyshev points, and `Enter`
+marks them on the axis and on the graph. `x` shows grid lines, a power of
+two apart, which follow the zoom a step at a time. `Backspace` hides the
+graph and the curve, but not the interpolants. Frames match the C version's
+window images pixel for pixel.
 
 ## The polyhedron
 

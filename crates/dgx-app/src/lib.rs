@@ -12,6 +12,7 @@ pub mod editor;
 pub mod keymap;
 pub mod mouse;
 pub mod pacing;
+pub mod plane;
 pub mod script;
 pub mod solve;
 pub mod state;
@@ -41,7 +42,7 @@ const SURFACE_DOMAIN: (f64, f64) = (-5.0, 5.0);
 
 /// The 2D interpolation segment `[a, b]` (`a`, `b` in C's `main`); `C` and
 /// `V` zoom about its middle.
-const SEGMENT: (f64, f64) = (-5.0, 5.0);
+pub(crate) const SEGMENT: (f64, f64) = (-5.0, 5.0);
 
 /// How many canvas pixels each pixel of the font takes at display scale
 /// factor `scale`: the nearest whole number, at least 1.
@@ -75,12 +76,11 @@ impl Renderer {
     /// scale factor: the canvas is in physical pixels, and the scene keeps its
     /// size in logical pixels.
     ///
-    /// Drawn so far: the title screens (variant 0), with the
-    /// [`notice`](AppState::notice) if any, and all of 3D mode, the solver
-    /// grids (variants 5 to 7) with C's lines at the top left. Everything
-    /// else, and a hidden plot (`Backspace`), is a blank frame, but for the
-    /// solver's lines. The expression editor, while open, goes over the
-    /// bottom of the frame.
+    /// The title screens (variant 0), with the [`notice`](AppState::notice)
+    /// if any; 2D mode ([`plane`]); and 3D mode, the solver grids (variants
+    /// 5 to 7) with C's lines at the top left. A hidden 3D plot
+    /// (`Backspace`) is a blank frame, but for the solver's lines. The
+    /// expression editor, while open, goes over the bottom of the frame.
     pub fn render(&mut self, state: &AppState, quality: Quality, scale: f64, canvas: &mut Canvas) {
         match (state.mode, state.variant) {
             (mode, 0) => {
@@ -89,6 +89,7 @@ impl Renderer {
                     title::draw_notice(notice, scale, canvas);
                 }
             }
+            (Mode::TwoD, 1..=5) => plane::draw(state, scale, &mut self.palette, canvas),
             (Mode::ThreeD, 1) if state.flags.plot => self.surface(state, quality, scale, canvas),
             (Mode::ThreeD, 2) if state.flags.plot => self.tube(state, quality, scale, canvas),
             (Mode::ThreeD, 3) if state.flags.plot => self.parametric(state, quality, scale, canvas),

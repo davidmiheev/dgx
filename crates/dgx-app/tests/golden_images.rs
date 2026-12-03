@@ -1,20 +1,21 @@
 //! Whole frames against C's window images (`tests/golden/images/`): the app
-//! state is set from each scene's dump (mode, camera, toggles, light), the
-//! [`Renderer`] draws it, and the image must be C's, pixel for pixel: the
-//! title screens of both modes, but for their line on `i` (the expression
-//! editor is in the window, C's in the terminal), and every scene of 3D
-//! mode, the axis labels included. Variant 4 draws the polyhedron C's dump
-//! read, `tests/golden/data.txt`; variants 6 and 7 solve as the app does,
-//! and their lines match C's but for the time the solve took.
+//! state is set from each scene's dump (mode, camera, toggles, light; in 2D
+//! the view, the grid level, the nodes and the equation), the [`Renderer`]
+//! draws it, and the image must be C's, pixel for pixel: the title screens
+//! of both modes, but for their line on `i` (the expression editor is in the
+//! window, C's in the terminal), and every scene of both modes, the labels
+//! included. Variant 4 draws the polyhedron C's dump read,
+//! `tests/golden/data.txt`; variants 6 and 7 solve as the app does, and
+//! their lines match C's but for the time the solve took.
 //!
 //! The images are not committed; `scripts/sync-goldens.sh` makes them.
 //! Without them the test only says so.
 
 use dgx_app::Renderer;
-use dgx_app::state::{self, AppState, Command, Mode};
+use dgx_app::state::{self, AppState, Command, Mode, Spacing};
 use dgx_app::title::EDIT_BASELINE;
 use dgx_golden::image::{self, Image, Rect, Tolerance};
-use dgx_math::{Camera, DMat3, DVec3};
+use dgx_math::{Camera, DMat3, DVec3, Plane};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 use dgx_render::text::{ASCENT, HEIGHT};
@@ -50,6 +51,25 @@ fn state(scene: &str) -> AppState {
     state.flags.axes = flag("state.show_axes");
     state.flags.lit = flag("state.shaded");
     state.flags.plot = !flag("state.hide_plot");
+    if state.mode == Mode::TwoD {
+        let (width, height) = state::WINDOW_SIZE;
+        let v = |name: &str| g.value(name).data.clone();
+        let grid = v("view.grid");
+        state.plane = Plane::from_parts(
+            (f64::from(width), f64::from(height)),
+            v("view.window").try_into().unwrap(),
+            v("view.scale").try_into().unwrap(),
+            grid[0] as i32,
+            grid[1..].try_into().unwrap(),
+        );
+        state.plane_grid = scalar("state.rotation_axis") == 1.0;
+        state.nodes = scalar("state.nodes") as usize;
+        state.spacing = match scalar("state.node_mode") {
+            3.0 => Spacing::Chebyshev,
+            _ => Spacing::Uniform,
+        };
+        state.coefficient = scalar("state.coefficient") as u8;
+    }
     if state.mode == Mode::ThreeD && (4..=7).contains(&state.variant) {
         // Read the polyhedron or solve as the app does: select the variant,
         // then put back the camera C had.
@@ -78,14 +98,7 @@ fn scenes() -> Vec<(String, Quality)> {
                 "coarse" => Quality::Coarse,
                 _ => return None,
             };
-            let scene = scene.trim();
-            let g = dgx_golden::load(scene);
-            let (dim, variant) = (
-                g.value("state.dim").scalar(),
-                g.value("state.variant").scalar(),
-            );
-            let drawn = variant == 0.0 || dim == 3.0;
-            drawn.then(|| (scene.to_owned(), quality))
+            Some((scene.trim().to_owned(), quality))
         })
         .collect()
 }
@@ -93,10 +106,15 @@ fn scenes() -> Vec<(String, Quality)> {
 #[test]
 fn frames_match_c_images() {
     let scenes = scenes();
-    assert!(scenes.len() >= 37, "scenes: {scenes:?}");
+    assert!(scenes.len() >= 62, "scenes: {scenes:?}");
     for title in [
         "3d-0",
         "2d-0",
+        "2d-1",
+        "2d-2-chebyshev",
+        "2d-3-grid-in",
+        "2d-4-zoomout",
+        "2d-5-n20",
         "3d-2",
         "3d-2-coarse",
         "3d-3",

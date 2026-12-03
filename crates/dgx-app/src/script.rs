@@ -15,7 +15,9 @@
 //!   `tests/golden_state.rs` compares at, and playing skips.
 //!
 //! `dgraphx --script <file>` plays one before the window opens (or the frame
-//! is dumped); the golden tests replay `tests/golden/scenes.txt`.
+//! is dumped); the golden tests replay `tests/golden/scenes.txt`. Both
+//! [`replay`] it as C's dump does, preparing a frame after each event: what
+//! C does as it draws a frame changes the state (the 2D grid level).
 
 use std::fmt;
 
@@ -139,13 +141,27 @@ fn parse_words(words: &[&str]) -> Result<Option<Step>, String> {
     }))
 }
 
-/// Play `step` on `state`. A `q` does nothing: a script sets a scene up.
+/// Play `step` on `state`, with no frames between its events. A `q` does
+/// nothing: a script sets a scene up.
 pub fn play(state: &mut AppState, step: &Step) {
-    let apply = |state: &mut AppState, command: Option<Command>| match command {
-        None | Some(Command::Quit) => {}
-        Some(command) => {
+    run(state, step, &mut |_| {});
+}
+
+/// Play `step` on `state` as C's headless dump does: with a frame after each
+/// event (key press, motion, wheel click), so [`state::prepare`] after each.
+pub fn replay(state: &mut AppState, step: &Step) {
+    run(state, step, &mut |state| {
+        state::prepare(state);
+    });
+}
+
+/// Play `step`, calling `frame` after each event.
+fn run(state: &mut AppState, step: &Step, frame: &mut dyn FnMut(&mut AppState)) {
+    let mut apply = |state: &mut AppState, command: Option<Command>| {
+        if let Some(command) = command.filter(|c| *c != Command::Quit) {
             state::update(state, command);
         }
+        frame(state);
     };
     match *step {
         Step::Key { key, count } => {
