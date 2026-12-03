@@ -439,8 +439,18 @@ out the exact arithmetic.
   replay matches `view.grid` bit for bit at every 2D scene. The smoke script
   checks 2D variants 1, 4 and 5 in the window, with the grid lines and node
   marks, a drag panning, and 2D mode at scale factor 2.
-- [ ] **4.7 Start-up options:** replace the unreachable stdin prompts with CLI
-  flags or in-app settings (open decision).
+- [x] **4.7 Start-up options:** replace the unreachable stdin prompts with CLI
+  flags or in-app settings. Settled as CLI flags for what the keys reach
+  ([`decisions/0004-start-up-options.md`](decisions/0004-start-up-options.md)):
+  `--2d` starts in 2D mode (`--variant` then picks a 2D variant, 0 to 5),
+  `--nodes <n>` sets the node count (2 to 100) and, with `--2d`,
+  `--spacing uniform|chebyshev` the spacing; `--spacing` without `--2d` is
+  refused, as `Ctrl` resets the spacing. They apply before `--keys` and
+  `--script`, in the window and with `--dump`. Not ported: C's nodes given by
+  hand (prompt mode 2) and another segment than `[-5, 5]`; those, and an
+  in-app settings screen, may come in Phase 5. The tests check the flags
+  render the frame the keys `Control_L 1 9 n n n n` do, and the smoke script
+  checks the same in the window.
 - [ ] **4.8 Parity review.** Image goldens for every variant; frame times against
   the C baseline from 0.6 (target: at least 30 fps at full quality for variants
   1 and 3 at 800x700 on 4 cores).
@@ -452,8 +462,9 @@ out the exact arithmetic.
 ## Phase 5: new features (only after parity)
 
 Export (PNG, then SVG and PDF), multiple views, animation with a time
-variable, CLI and config file (`clap`, `serde`), web build, and an optional GPU
-backend ([`GPU.md`](GPU.md)).
+variable, CLI and config file (`clap`, `serde`; nodes given by hand and
+another segment of interpolation, from decision 0004), an in-app settings
+screen, web build, and an optional GPU backend ([`GPU.md`](GPU.md)).
 
 ## Open decisions
 
@@ -462,8 +473,8 @@ backend ([`GPU.md`](GPU.md)).
 | Expression engine | 1.4 | `docs/decisions/0001-expression-engine.md` |
 | `winit` + `softbuffer` or `minifb` | 3.1 | `docs/decisions/0002-window-library.md` |
 | Default camera mode: trackball or turntable | 3.4 | `docs/decisions/0003-camera-mode.md` |
-| Whether variant 1 also draws `v` and `w` | 3.6 | the checklist |
-| CLI flags or in-app settings at start-up | 4.7 | `docs/decisions/` |
+| Whether variant 1 also draws `v` and `w` | 3.6 | the checklist: only `u`, as in C |
+| CLI flags or in-app settings at start-up | 4.7 | `docs/decisions/0004-start-up-options.md` |
 | GPU backend, yes or no | after 4.8 | [`GPU.md`](GPU.md), step G0 |
 
 ## Conventions

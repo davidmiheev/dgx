@@ -9,6 +9,12 @@
 //! working directory. `dgraphx --dump frame.png` (or `.ppm`) renders the same
 //! frame headless instead. Without a display, the window fails with exit
 //! status 1.
+//!
+//! `--2d` starts in 2D mode (`--variant` then picks a 2D variant, 0 to 5),
+//! `--nodes <n>` with `n` interpolation nodes (2 to 100), and, with `--2d`,
+//! `--spacing chebyshev` with Chebyshev nodes (`uniform` is the default):
+//! what C's start-up prompts were for, which never ran (decision 0004).
+//! `Ctrl` keeps the node count and resets the spacing, as in C.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -18,12 +24,13 @@ use std::process::ExitCode;
 use dgx_app::Renderer;
 use dgx_app::keymap::Key;
 use dgx_app::script::{self, Step};
-use dgx_app::state::{self, AppState, Command};
+use dgx_app::state::{self, AppState, Command, Spacing};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
-const USAGE: &str = "usage: dgraphx [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--data <file>]
-       dgraphx --dump <file.png|file.ppm> [--size <width>x<height>] [--variant <n>] [--keys \"<key> ...\"] [--script <file>] [--data <file>] [--scale <factor>]";
+const USAGE: &str = "usage: dgraphx [<start>] [--size <width>x<height>]
+       dgraphx --dump <file.png|file.ppm> [<start>] [--size <width>x<height>] [--scale <factor>]
+start: [--2d] [--variant <n>] [--nodes <n>] [--spacing uniform|chebyshev] [--keys \"<key> ...\"] [--script <file>] [--data <file>]";
 
 /// The C version's window size, and the frame size of the benchmarks in the
 /// migration plan.
@@ -48,12 +55,16 @@ enum Cli {
     },
 }
 
-/// Where the app starts: on `variant` of 3D mode (0: the title screen), then
-/// after `steps` (keys, drags, wheel clicks), with the polyhedron's file
-/// `data` if given.
+/// Where the app starts: on `variant` (0: the title screen) of 3D mode, or of
+/// 2D mode if `two_d`, with `nodes` interpolation nodes and their `spacing`
+/// if given, then after `steps` (keys, drags, wheel clicks), with the
+/// polyhedron's file `data` if given.
 #[derive(Debug, Default, PartialEq)]
 struct Start {
+    two_d: bool,
     variant: u8,
+    nodes: Option<usize>,
+    spacing: Option<Spacing>,
     steps: Vec<Step>,
     data: Option<PathBuf>,
 }
@@ -98,6 +109,15 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
         height: height as f64,
     };
     state::update(&mut app, resize);
+    if start.two_d {
+        state::update(&mut app, Command::ToggleMode);
+    }
+    if let Some(nodes) = start.nodes {
+        app.nodes = nodes;
+    }
+    if let Some(spacing) = start.spacing {
+        state::update(&mut app, Command::SetSpacing(spacing));
+    }
     if start.variant > 0 {
         state::update(&mut app, Command::SelectVariant(start.variant));
     }
@@ -170,6 +190,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
     let mut size = DEFAULT_SIZE;
     let mut start = Start::default();
     let mut scale = None;
+    let mut variant = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -189,12 +210,30 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
                     _ => return Err(format!("bad scale '{value}', expected 0.25 to 8")),
                 };
             }
+            "--2d" => start.two_d = true,
             "--variant" => {
                 let value = args.next().ok_or("--variant needs a number")?;
-                start.variant = match value.parse::<u8>() {
-                    Ok(n) if n <= state::Mode::ThreeD.max_variant() => n,
-                    _ => return Err(format!("bad variant '{value}', expected 0 to 7")),
+                variant = Some(value);
+            }
+            "--nodes" => {
+                let value = args.next().ok_or("--nodes needs a number")?;
+                let (lo, hi) = state::NODE_RANGE;
+                start.nodes = match value.parse::<usize>() {
+                    Ok(n) if (lo..=hi).contains(&n) => Some(n),
+                    _ => return Err(format!("bad node count '{value}', expected {lo} to {hi}")),
                 };
+            }
+            "--spacing" => {
+                let value = args.next().ok_or("--spacing needs uniform or chebyshev")?;
+                start.spacing = Some(match value.as_str() {
+                    "uniform" => Spacing::Uniform,
+                    "chebyshev" => Spacing::Chebyshev,
+                    _ => {
+                        return Err(format!(
+                            "bad spacing '{value}', expected uniform or chebyshev"
+                        ));
+                    }
+                });
             }
             "--keys" => {
                 let value = args.next().ok_or("--keys needs key names")?;
@@ -221,6 +260,27 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             }
             other => return Err(format!("unknown argument '{other}'")),
         }
+    }
+    // Checked once the mode is known, wherever --2d is.
+    let mode = if start.two_d {
+        state::Mode::TwoD
+    } else {
+        state::Mode::ThreeD
+    };
+    if let Some(value) = variant {
+        let max = mode.max_variant();
+        start.variant = match value.parse::<u8>() {
+            Ok(n) if n <= max => n,
+            _ => {
+                let mode = if start.two_d { "2D" } else { "3D" };
+                return Err(format!(
+                    "bad variant '{value}', expected 0 to {max} in {mode}"
+                ));
+            }
+        };
+    }
+    if start.spacing.is_some() && !start.two_d {
+        return Err("--spacing needs --2d: Ctrl resets the spacing on the way to 2D".into());
     }
     Ok(match path {
         Some(path) => {
@@ -391,7 +451,7 @@ mod tests {
                     count: 1,
                 })
                 .to_vec(),
-            data: None,
+            ..Start::default()
         };
         let app = initial_state((640, 480), &start);
         assert_eq!(app.plane.size(), (640.0, 480.0));
@@ -444,6 +504,131 @@ mod tests {
         let err = parse_args(&args(&["--script", missing.to_str().unwrap()])).unwrap_err();
         assert!(err.starts_with("cannot read "), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn start(list: &[&str]) -> Result<Start, String> {
+        match parse_args(&args(list))? {
+            Cli::Window { start, .. } | Cli::Dump { start, .. } => Ok(start),
+            Cli::Help => Err("help".into()),
+        }
+    }
+
+    #[test]
+    fn two_d_flags_parse_in_any_order() {
+        let expected = Start {
+            two_d: true,
+            variant: 5,
+            nodes: Some(20),
+            spacing: Some(Spacing::Chebyshev),
+            ..Start::default()
+        };
+        let flags = [
+            "--variant",
+            "5",
+            "--spacing",
+            "chebyshev",
+            "--nodes",
+            "20",
+            "--2d",
+        ];
+        assert_eq!(start(&flags), Ok(expected));
+        let uniform = start(&["--2d", "--spacing", "uniform"]).unwrap();
+        assert_eq!(uniform.spacing, Some(Spacing::Uniform));
+        // The node count is kept across Ctrl, so it needs no --2d.
+        assert_eq!(start(&["--nodes", "2"]).unwrap().nodes, Some(2));
+    }
+
+    #[test]
+    fn two_d_flags_are_checked() {
+        let err = |list: &[&str]| start(list).unwrap_err();
+        assert_eq!(
+            err(&["--variant", "6", "--2d"]),
+            "bad variant '6', expected 0 to 5 in 2D"
+        );
+        assert_eq!(start(&["--variant", "6"]).unwrap().variant, 6);
+        assert_eq!(
+            err(&["--variant", "8"]),
+            "bad variant '8', expected 0 to 7 in 3D"
+        );
+        for nodes in ["1", "101", "-3", "six"] {
+            assert_eq!(
+                err(&["--nodes", nodes]),
+                format!("bad node count '{nodes}', expected 2 to 100")
+            );
+        }
+        assert_eq!(
+            err(&["--2d", "--spacing", "even"]),
+            "bad spacing 'even', expected uniform or chebyshev"
+        );
+        assert!(err(&["--spacing", "chebyshev"]).starts_with("--spacing needs --2d"));
+        assert!(err(&["--2d", "--nodes"]).ends_with("needs a number"));
+        assert!(err(&["--2d", "--spacing"]).starts_with("--spacing needs uniform"));
+    }
+
+    /// A frame of `start` at C's size, as `--dump` renders it (the title
+    /// screens differ only in their help, from row 489 down).
+    fn frame(start: &Start) -> Vec<u32> {
+        let mut canvas = Canvas::new(800, 700);
+        let state = initial_state((800, 700), start);
+        Renderer::new().render(&state, Quality::Full, 1.0, &mut canvas);
+        canvas.color().to_vec()
+    }
+
+    fn keys(names: &str) -> Vec<Step> {
+        names
+            .split_whitespace()
+            .map(|name| Step::Key {
+                key: Key::from_keysym(name).unwrap(),
+                count: 1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn two_d_flags_start_where_the_keys_go() {
+        let flags = start(&[
+            "--2d",
+            "--variant",
+            "1",
+            "--nodes",
+            "10",
+            "--spacing",
+            "chebyshev",
+        ])
+        .unwrap();
+        let app = initial_state((320, 240), &flags);
+        assert_eq!((app.mode, app.variant), (state::Mode::TwoD, 1));
+        assert_eq!((app.nodes, app.spacing), (10, Spacing::Chebyshev));
+        let pressed = Start {
+            steps: keys("Control_L 1 9 n n n n"),
+            ..Start::default()
+        };
+        assert_eq!(frame(&flags), frame(&pressed));
+        // The title screen of 2D mode.
+        let title = start(&["--2d"]).unwrap();
+        let ctrl = Start {
+            steps: keys("Control_L"),
+            ..Start::default()
+        };
+        assert_eq!(frame(&title), frame(&ctrl));
+        assert_ne!(frame(&title), frame(&Start::default()));
+    }
+
+    #[test]
+    fn ctrl_keeps_the_node_count_and_resets_the_spacing() {
+        let three_d = Start {
+            nodes: Some(20),
+            steps: keys("Control_L 5"),
+            ..Start::default()
+        };
+        assert_eq!(initial_state((320, 240), &three_d).nodes, 20);
+        let mut two_d = start(&["--2d", "--spacing", "chebyshev"]).unwrap();
+        two_d.steps = keys("Control_L Control_L");
+        let app = initial_state((320, 240), &two_d);
+        assert_eq!(
+            (app.mode, app.spacing),
+            (state::Mode::TwoD, Spacing::Uniform)
+        );
     }
 
     #[test]

@@ -39,8 +39,12 @@
 #      `--dump --size 400x350 --scale 2`: the title screen, then variant 1;
 #  15. and a drag there turns the view by its logical pixels; and 2D mode
 #      draws at that scale too;
-#  16. without a display it exits with status 1 and says why;
-#  17. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  16. the start-up flags: `--2d --variant 1 --nodes 10 --spacing chebyshev`
+#      dumps exactly what `--keys "Control_L 1 9 n n n n"` does, and the
+#      window started with them shows it; `Ctrl` twice and `1` keep the node
+#      count and reset the spacing, as `--2d --variant 1 --nodes 10` dumps;
+#  17. without a display it exits with status 1 and says why;
+#  18. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys and the mouse go through XTEST (keys to the focused window):
 # winit ignores the synthetic events of `xdotool key --window`.
@@ -157,6 +161,16 @@ distinct() {
     fi
 }
 
+# same <name> <a.png> <b.png>: the two dumps are the same, pixel for pixel.
+same() {
+    local diff
+    if diff=$(compare -metric AE "$2" "$3" null: 2>&1); then
+        pass "$1"
+    else
+        fail "$1: the dumps differ ($diff pixels)"
+    fi
+}
+
 dump "$tmp/title.png"
 dump "$tmp/title-hidpi.png" --size 400x350 --scale 2
 dump "$tmp/v1.png" --variant 1
@@ -224,6 +238,13 @@ distinct 2d-pan "$tmp/2d-5.png" "$tmp/2d-5-pan.png"
 echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
 dump "$tmp/2d-hidpi.png" --size 400x350 --scale 2 --keys "Control_L 1 x Return"
+# The start-up flags start where keys lead: 6 nodes at first, 4 more.
+flags=(--size 640x480 --2d --variant 1 --nodes 10 --spacing chebyshev)
+dump "$tmp/flags.png" "${flags[@]}"
+dump "$tmp/flags-keys.png" --size 640x480 --keys "Control_L 1 9 n n n n"
+dump "$tmp/flags-ctrl.png" --size 640x480 --2d --variant 1 --nodes 10
+same "flags as keys" "$tmp/flags.png" "$tmp/flags-keys.png"
+distinct "flags spacing" "$tmp/flags.png" "$tmp/flags-ctrl.png"
 
 distinct title "$tmp/title.png" "$tmp/v1.png"
 distinct key-2 "$tmp/v1-small.png" "$tmp/v2-small.png"
@@ -333,6 +354,14 @@ drag 1 200 200 120 -48
 shows drag-scale-2 "$tmp/turn-hidpi.png"
 key Control_L 1 x Return
 shows 2d-scale-2 "$tmp/2d-hidpi.png"
+key q
+wait "$pid"
+pid=
+
+start "${flags[@]}"
+shows flags "$tmp/flags.png"
+key Control_L Control_L 1
+shows "flags after Ctrl" "$tmp/flags-ctrl.png"
 key q
 wait "$pid"
 pid=

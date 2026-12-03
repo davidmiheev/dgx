@@ -16,8 +16,9 @@ machines.
 
 Phase 4. The window opens on the title screen, shows every variant of both
 modes, 2D ([below](#2d-mode)) and 3D, takes the C version's keys and mouse
-([below](#keys)) and edits the expressions in the window. Start-up options
-and a parity review come next ([`docs/STEPS.md`](docs/STEPS.md)).
+([below](#keys)) and edits the expressions in the window. Flags can start it
+in 2D mode with a node count and spacing. A parity review comes next
+([`docs/STEPS.md`](docs/STEPS.md)).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -66,6 +67,7 @@ cargo run -p dgx-app -- --dump frame.png --variant 1      # the same frame, head
 cargo run -p dgx-app -- --dump frame.png --variant 1 --keys "x Right Right L"   # after some keys
 cargo run -p dgx-app -- --dump frame.png --variant 1 --script scene.txt          # after a scene script
 cargo run -p dgx-app -- --dump frame.png --variant 4 --data tests/golden/data.txt # a polyhedron
+cargo run --release -p dgx-app -- --2d --variant 2 --nodes 20 --spacing chebyshev  # 2D, a spline on 20 Chebyshev nodes
 cargo test --workspace
 ```
 
@@ -129,6 +131,15 @@ marks them on the axis and on the graph. `x` shows grid lines, a power of
 two apart, which follow the zoom a step at a time. `Backspace` hides the
 graph and the curve, but not the interpolants. Frames match the C version's
 window images pixel for pixel.
+
+`--2d` starts in 2D mode, with `--variant` picking a 2D variant (0 to 5).
+`--nodes <n>` sets the node count and, with `--2d`, `--spacing uniform` or
+`--spacing chebyshev` the spacing. They replace the C version's start-up
+prompts, which never run there: it always starts in 3D. They take effect
+before `--keys` and `--script`, so
+`--2d --variant 1 --nodes 10 --spacing chebyshev` starts where the keys
+`Control_L 1 9 n n n n` lead. C's nodes given by hand are not ported
+([`docs/decisions/0004-start-up-options.md`](docs/decisions/0004-start-up-options.md)).
 
 ## The polyhedron
 
