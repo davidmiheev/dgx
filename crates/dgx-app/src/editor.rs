@@ -241,7 +241,7 @@ fn submit(state: &mut AppState) -> Redraw {
         Target::Iters => parse_iters(&editor.text).map(|n| {
             state.max_iter = n;
             // As C: the solvers run again, and the polyhedron is read again.
-            state.reload_data = true;
+            state.recompute = true;
         }),
     };
     match result {
