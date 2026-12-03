@@ -1,9 +1,17 @@
-//! The 2D view, ported from `DX.c` (`SetSize`, `scale`, `xshift`, `yshift`).
+//! The 2D view, ported from `DX.c` (`SetSize`, `scale`, `xshift`, `yshift`,
+//! and the level of `DrawGrid`'s lines).
 //!
 //! The view is the window onto the plane, `[xmin, xmax] x [ymin, ymax]`, and
 //! its scale in plane units per pixel. The arithmetic follows C operation for
 //! operation, so a sequence of pans and zooms ends on the same window as C's,
 //! bit for bit (`dgx-app/tests/golden_state.rs`).
+//!
+//! The grid lines are a power of two apart: one unit at [`Plane::level`] 0,
+//! half as far at level 1. The level follows the view a step at a time, as C
+//! draws a frame ([`Plane::follow_grid`]): from the window the level last
+//! changed at (or the view was fitted to the window), a view more than twice
+//! as wide or high takes it down a step, one less than half as wide or high
+//! up a step.
 
 /// Plane units per pixel of a fresh view (`INIT_SCALE` in C).
 pub const INITIAL_SCALE: f64 = 0.01;
@@ -20,6 +28,11 @@ pub struct Plane {
     ymax: f64,
     xc: f64,
     yc: f64,
+    /// `key_1` in `DX.c`: grid lines are `2^-level` units apart.
+    level: i32,
+    /// The window when the level last changed, or the view was fitted to
+    /// the window (`gridleft`, `gridright`, `griddown`, `gridup`).
+    grid: [f64; 4],
 }
 
 impl Plane {
@@ -35,13 +48,42 @@ impl Plane {
             ymax: 0.0,
             xc: INITIAL_SCALE,
             yc: INITIAL_SCALE,
+            level: 0,
+            grid: [0.0; 4],
         };
         plane.resize(width, height);
         plane
     }
 
+    /// A view as C's state has it: the window `[xmin, xmax, ymin, ymax]`,
+    /// the scale `[xc, yc]`, the grid level and the window it was set at
+    /// (`[gridleft, gridright, griddown, gridup]`), for a window of `width` x
+    /// `height` pixels.
+    pub fn from_parts(
+        (width, height): (f64, f64),
+        window: [f64; 4],
+        [xc, yc]: [f64; 2],
+        level: i32,
+        grid: [f64; 4],
+    ) -> Self {
+        let [xmin, xmax, ymin, ymax] = window;
+        Self {
+            width,
+            height,
+            xmin,
+            xmax,
+            ymin,
+            ymax,
+            xc,
+            yc,
+            level,
+            grid,
+        }
+    }
+
     /// Fit the view to a window of `width` x `height` pixels: the same centre
-    /// and scale, so the plane keeps its size on screen (`SetSize`).
+    /// and scale, so the plane keeps its size on screen (`SetSize`). The grid
+    /// keeps its level, and starts following the view from here.
     pub fn resize(&mut self, width: f64, height: f64) {
         self.width = width;
         self.height = height;
@@ -51,6 +93,39 @@ impl Plane {
         self.xmax = xcent + width * self.xc / 2.0;
         self.ymin = ycent - height * self.yc / 2.0;
         self.ymax = ycent + height * self.yc / 2.0;
+        self.grid = self.window();
+    }
+
+    /// Move the grid level a step towards the view, as C does when it draws
+    /// a 2D frame (`DrawGrid`): up a step (finer) if the view is less than
+    /// half as wide or high as the window the level was set at, down a step
+    /// if it is more than twice as wide or high (both, so no change, if it
+    /// is both). If it moved, the level is then set at this view.
+    pub fn follow_grid(&mut self) {
+        let [left, right, down, up] = self.grid;
+        let (w, h) = (self.xmax - self.xmin, self.ymax - self.ymin);
+        let mut changed = false;
+        if right - left > 2.0 * w || up - down > 2.0 * h {
+            self.level += 1;
+            changed = true;
+        }
+        if right - left < w / 2.0 || up - down < h / 2.0 {
+            self.level -= 1;
+            changed = true;
+        }
+        if changed {
+            self.grid = self.window();
+        }
+    }
+
+    /// The grid level: lines are `2^-level` units apart (`key_1` in `DX.c`).
+    pub fn level(&self) -> i32 {
+        self.level
+    }
+
+    /// The window the grid level was set at: `[left, right, down, up]`.
+    pub fn grid(&self) -> [f64; 4] {
+        self.grid
     }
 
     /// Zoom out (`dir` > 0) or in (`dir` < 0) by `factor`, about the vertical
@@ -176,5 +251,61 @@ mod tests {
         let [.., y0, y1] = plane.window();
         assert_eq!([y0, y1], [ymin, 3.5 - 0.01 * (3.5 - ymin)]);
         assert_eq!(plane.scale(), [0.01, 0.01], "the scale is not updated");
+    }
+
+    #[test]
+    fn the_grid_level_follows_the_view_a_step_per_frame() {
+        let mut plane = Plane::new(800.0, 700.0);
+        assert_eq!((plane.level(), plane.grid()), (0, plane.window()));
+        // Eight zooms in by 1.1: under half as wide (1.1^8 = 2.14).
+        for _ in 0..7 {
+            plane.zoom(-1, 0.0, 1.1);
+            plane.follow_grid();
+        }
+        assert_eq!(plane.level(), 0);
+        plane.zoom(-1, 0.0, 1.1);
+        plane.follow_grid();
+        assert_eq!((plane.level(), plane.grid()), (1, plane.window()));
+        // A frame later, nothing: the level is set at this view.
+        plane.follow_grid();
+        assert_eq!(plane.level(), 1);
+        // Out by 1.1^16 at once: 4.6 times as wide, but a step per frame.
+        for _ in 0..16 {
+            plane.zoom(1, 0.0, 1.1);
+        }
+        plane.follow_grid();
+        assert_eq!(plane.level(), 0);
+        plane.follow_grid();
+        assert_eq!(plane.level(), 0, "set at this view");
+        for _ in 0..7 {
+            plane.zoom(1, 0.0, 1.1);
+            plane.follow_grid();
+        }
+        assert_eq!(plane.level(), 0);
+        plane.zoom(1, 0.0, 1.1);
+        plane.follow_grid();
+        assert_eq!(plane.level(), -1);
+    }
+
+    #[test]
+    fn resizing_keeps_the_level_and_sets_the_grid_window() {
+        let mut plane = Plane::new(800.0, 700.0);
+        for _ in 0..8 {
+            plane.zoom(1, 0.0, 1.1);
+        }
+        plane.follow_grid();
+        assert_eq!(plane.level(), -1);
+        plane.resize(1600.0, 1400.0);
+        assert_eq!((plane.level(), plane.grid()), (-1, plane.window()));
+        plane.follow_grid();
+        assert_eq!(plane.level(), -1);
+        let parts = Plane::from_parts(
+            plane.size(),
+            plane.window(),
+            plane.scale(),
+            plane.level(),
+            plane.grid(),
+        );
+        assert_eq!(parts, plane);
     }
 }

@@ -102,7 +102,7 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
         state::update(&mut app, Command::SelectVariant(start.variant));
     }
     for step in &start.steps {
-        script::play(&mut app, step);
+        script::replay(&mut app, step);
     }
     state::prepare(&mut app);
     if let Some(notice) = &app.notice {

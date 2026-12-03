@@ -49,9 +49,12 @@ pub mod named {
     pub const WHITE: Rgb = rgb(255, 255, 255);
 }
 
-/// Diffuse levels (rows) and specular levels (columns).
-const ROWS: usize = 64;
-const COLUMNS: usize = 32;
+/// Diffuse levels: rows of the palette (`N_COLOR` in C).
+pub const ROWS: usize = 64;
+
+/// Specular levels: columns of the palette, the entries of a row
+/// (`BW_COLOR` in C). Row `i`, column `j` is entry `i * COLUMNS + j`.
+pub const COLUMNS: usize = 32;
 
 /// How the specular levels change a row's colour (`modeColor` in C).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

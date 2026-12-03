@@ -30,6 +30,13 @@ pub enum NodeMode {
     Chebyshev,
 }
 
+/// The slope of `f` at `x` as C takes it (`df`): a central difference with
+/// step `1e-6`.
+pub fn slope(f: impl Fn(f64) -> f64, x: f64) -> f64 {
+    const H: f64 = 1e-6;
+    (f(x + H) - f(x - H)) / (2.0 * H)
+}
+
 /// `n` nodes on `[a, b]`, in increasing order.
 ///
 /// # Panics
@@ -143,6 +150,12 @@ impl Piecewise {
             .partition_point(|&x| x <= t)
             .saturating_sub(1)
             .min(last);
+        self.eval_in(i, t)
+    }
+
+    /// The cubic of interval `i` at `t`, inside the interval or not, as C
+    /// evaluates it (`polynom`). Panics if there is no interval `i`.
+    pub fn eval_in(&self, i: usize, t: f64) -> f64 {
         let [m0, m1, m2, m3] = self.coeffs[i];
         let s = t - self.nodes[i];
         m0 + m1 * s + m2 * s * s + m3 * s * s * s

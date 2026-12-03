@@ -39,10 +39,10 @@ impl Equation {
     /// All equations, in `Tab` order.
     pub const ALL: [Equation; 3] = [Equation::Sin, Equation::ExpHalf, Equation::ExpSquare];
 
-    /// The equation as shown on screen.
+    /// The equation as C shows it on screen, after "Equation: ".
     pub fn label(self) -> &'static str {
         match self {
-            Equation::Sin => "-u'' + 6u = 100 sin(20x)",
+            Equation::Sin => "-u'' + 6u = 100sin(20x)",
             Equation::ExpHalf => "-u'' + 6u = exp(x/2)",
             Equation::ExpSquare => "-u'' + 6u = exp(x^2)",
         }

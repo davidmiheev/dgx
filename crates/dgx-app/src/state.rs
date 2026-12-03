@@ -2,10 +2,11 @@
 //!
 //! `update` is pure, so the keymap and mode logic are unit-tested without a
 //! window, and `tests/golden_state.rs` replays C's scene script through them.
-//! What C does when it draws a frame after `key_11` is set
-//! ([`AppState::recompute`]), reading the polyhedron's file for 3D variant 4
-//! and timing a solve for variants 6 and 7, is [`prepare`], run before each
-//! frame: as in C, any number of commands between two frames make one.
+//! What C does when it draws a frame, is [`prepare`], run before each frame:
+//! after `key_11` is set ([`AppState::recompute`]), reading the polyhedron's
+//! file for 3D variant 4 and timing a solve for variants 6 and 7; in 2D, a
+//! step of the grid level towards the view ([`Plane::follow_grid`]). As in
+//! C, any number of commands between two frames make one.
 //! The fields mirror C's globals (named in each doc), with C's start-up
 //! values; [`Command::ToggleMode`] resets the ones C's `Ctrl` resets.
 
@@ -439,11 +440,15 @@ fn pending(state: &AppState) -> bool {
     state.recompute && state.mode == Mode::ThreeD && matches!(state.variant, 4 | 6 | 7)
 }
 
-/// Before a frame, do what C does when it draws one after `key_11` is set
-/// ([`AppState::recompute`]): read the polyhedron's file for 3D variant 4,
-/// or run the solver of variant 6 or 7 and time it. [`Redraw::None`] when
-/// there is nothing to do.
+/// Before a frame, do what C does when it draws one: in 2D, move the grid
+/// level a step towards the view ([`Plane::follow_grid`]); after `key_11` is
+/// set ([`AppState::recompute`]), read the polyhedron's file for 3D variant
+/// 4, or run the solver of variant 6 or 7 and time it. [`Redraw::None`] when
+/// there is nothing more to do than draw the frame.
 pub fn prepare(state: &mut AppState) -> Redraw {
+    if state.mode == Mode::TwoD && state.variant != 0 {
+        state.plane.follow_grid();
+    }
     if !pending(state) {
         return Redraw::None;
     }

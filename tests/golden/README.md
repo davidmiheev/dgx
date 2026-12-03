@@ -89,6 +89,7 @@ Numbers are separated by single spaces and printed with 17 significant digits
 | `state.phong`, `state.grid`, `state.refine` | 1x1 | `P`, `G`, `R` toggles |
 | `view.window` | 1x4 | 2D view: `xmin xmax ymin ymax` |
 | `view.scale` | 1x2 | 2D units per pixel: `xc yc` |
+| `view.grid` | 1x5 | 2D grid lines: their level (`key_1` in `DX.c`; `2^-level` units apart), then the window it was set at, `left right down up` |
 | `camera.rotation` | 3x3 | `M`, world to camera space |
 | `camera.distances` | 1x2 | `cameraPos screenPos` |
 | `camera.centre` | 1x3 | centre of the plotted object |

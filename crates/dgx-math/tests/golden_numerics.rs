@@ -19,10 +19,9 @@ fn f(x: f64) -> f64 {
     10.0 / x / x - 9.0 / x
 }
 
-/// C's `df`: a central difference of `f` with step 1e-6.
+/// C's `df`.
 fn df(x: f64) -> f64 {
-    let h = 1e-6;
-    (f(x + h) - f(x - h)) / (2.0 * h)
+    interp::slope(f, x)
 }
 
 fn assert_close(scene: &str, what: &str, actual: &[f64], expected: &Value) {

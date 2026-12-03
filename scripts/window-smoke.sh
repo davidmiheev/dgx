@@ -30,13 +30,17 @@
 #      expression with a parenthesis missing shows the error marked and the
 #      surface unchanged; adding it shows the new surface (the keys typed, `s`
 #      and `c` among them, act on nothing else);
-#  11. idle, it uses no CPU;
-#  12. `q` quits with status 0;
-#  13. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
+#  11. 2D mode: `Ctrl` and `1` show the interpolation, with the grid lines
+#      (`x`) and the node marks (`Enter`); zoomed out (`v`), `4` shows the
+#      curve and `5` the boundary value problem; a left-drag pans;
+#  12. idle, it uses no CPU;
+#  13. `q` quits with status 0;
+#  14. at scale factor 2, a 400x350 window is 800x700 pixels and shows exactly
 #      `--dump --size 400x350 --scale 2`: the title screen, then variant 1;
-#  14. and a drag there turns the view by its logical pixels;
-#  15. without a display it exits with status 1 and says why;
-#  16. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  15. and a drag there turns the view by its logical pixels; and 2D mode
+#      draws at that scale too;
+#  16. without a display it exits with status 1 and says why;
+#  17. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys and the mouse go through XTEST (keys to the focused window):
 # winit ignores the synthetic events of `xdotool key --window`.
@@ -201,9 +205,25 @@ printf 'type )\nkey Return\n' > "$tmp/edit-fix.txt"
 dump "$tmp/edit-fixed.png" "${mouse[@]}" --script "$tmp/edit.txt" --script "$tmp/edit-fix.txt"
 distinct editor "$tmp/distance.png" "$tmp/edit-error.png"
 distinct "editor fixed" "$tmp/edit-error.png" "$tmp/edit-fixed.png"
+# 2D mode, where the editor leaves off: nine zooms out take the grid to its
+# next level, a step a frame in the window, one an event in the dump (the
+# same level either way); `Tab` above picked the second equation.
+plane=("${mouse[@]}" --script "$tmp/edit.txt" --script "$tmp/edit-fix.txt")
+plane+=(--keys "Control_L 1 x Return")
+dump "$tmp/2d-1.png" "${plane[@]}"
+plane+=(--keys "v v v v v v v v v 4")
+dump "$tmp/2d-4.png" "${plane[@]}"
+plane+=(--keys "5")
+dump "$tmp/2d-5.png" "${plane[@]}"
+dump "$tmp/2d-5-pan.png" "${plane[@]}" --script "$tmp/turn.txt"
+distinct 2d "$tmp/edit-fixed.png" "$tmp/2d-1.png"
+distinct 2d-4 "$tmp/2d-1.png" "$tmp/2d-4.png"
+distinct 2d-5 "$tmp/2d-4.png" "$tmp/2d-5.png"
+distinct 2d-pan "$tmp/2d-5.png" "$tmp/2d-5-pan.png"
 # At scale 2: logical (100, 100) is physical (200, 200).
 echo "drag 1 100 100 60 -24 1" > "$tmp/turn-hidpi.txt"
 dump "$tmp/turn-hidpi.png" --variant 1 --size 400x350 --scale 2 --script "$tmp/turn-hidpi.txt"
+dump "$tmp/2d-hidpi.png" --size 400x350 --scale 2 --keys "Control_L 1 x Return"
 
 distinct title "$tmp/title.png" "$tmp/v1.png"
 distinct key-2 "$tmp/v1-small.png" "$tmp/v2-small.png"
@@ -274,6 +294,14 @@ shows editor-error "$tmp/edit-error.png"
 xdotool type --delay 20 ')'
 key Return
 shows editor "$tmp/edit-fixed.png"
+key Control_L 1 x Return
+shows 2d-1 "$tmp/2d-1.png"
+key v v v v v v v v v 4
+shows 2d-4 "$tmp/2d-4.png"
+key 5
+shows 2d-5 "$tmp/2d-5.png"
+drag 1 300 200 60 -24
+shows 2d-pan "$tmp/2d-5-pan.png"
 
 ticks() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
 t0=$(ticks)
@@ -303,6 +331,8 @@ key 1
 shows scale-2 "$tmp/v1-hidpi.png"
 drag 1 200 200 120 -48
 shows drag-scale-2 "$tmp/turn-hidpi.png"
+key Control_L 1 x Return
+shows 2d-scale-2 "$tmp/2d-hidpi.png"
 key q
 wait "$pid"
 pid=

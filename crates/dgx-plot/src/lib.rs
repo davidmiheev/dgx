@@ -1,7 +1,8 @@
-//! Tessellation for each DGraphX plot type. Pure: no window and no renderer
-//! state, so it runs headless in tests.
+//! DGraphX's plots: tessellation for each 3D plot type, and 2D mode's
+//! drawing. Pure: no window and no renderer state, so it runs headless in
+//! tests.
 //!
-//! A plot samples its functions once per geometry epoch (the cache C keeps
+//! A 3D plot samples its functions once per geometry epoch (the cache C keeps
 //! in statics), then emits world-space [`Triangle`]s and [`Segment`]s for the
 //! current camera into a [`Sink`]: [`Geometry`] keeps them, [`Projector`]
 //! turns them into draw-list commands. The output matches the C version's
@@ -9,20 +10,19 @@
 //! `tests/golden_parametric.rs`, `tests/golden_polytope.rs`,
 //! `tests/golden_grid_surface.rs`).
 //!
-//! Ported so far, all of 3D mode: [`Surface`], variant 1, with the
-//! [`overlay`]s it draws, [`Tube`], variant 2, [`ParametricSurface`],
-//! variant 3, [`Polytope`], variant 4, with the `data.txt` reader
-//! ([`polytope::parse`]), and [`GridSurface`], the solver grids of variants
-//! 5 to 7. To come (Phase 4 in `docs/STEPS.md`), with the C functions:
-//!
-//! | Plot | C | Notes |
-//! |---|---|---|
-//! | 2D graphs | `DrawGraph2D`, `DrawParametric2D` | 2D mode |
+//! All of 3D mode: [`Surface`], variant 1, with the [`overlay`]s it draws,
+//! [`Tube`], variant 2, [`ParametricSurface`], variant 3, [`Polytope`],
+//! variant 4, with the `data.txt` reader ([`polytope::parse`]), and
+//! [`GridSurface`], the solver grids of variants 5 to 7. 2D mode is
+//! [`plane`]: C draws it with Xlib, not through its framebuffer, so its
+//! [`Painter`](plane::Painter) draws straight onto the canvas, as the X
+//! server does (`dgx-render::xdraw`), and C's window images are the check.
 
 pub mod eye;
 pub mod grid_surface;
 pub mod overlay;
 pub mod parametric;
+pub mod plane;
 pub mod polytope;
 pub mod scene;
 pub mod surface;
