@@ -19,7 +19,7 @@ in this separate repository instead, so the plan's layout changes like this:
 |---|---|
 | `c/` built and run in CI | DGraphX stays the C reference, with its own CI. |
 | Goldens produced inside the workspace | DGraphX's headless dump produces them; `scripts/sync-goldens.sh` builds a DGraphX checkout, runs the dump and copies the set into `tests/golden/`, and `tests/golden/SOURCE` records the commit. Numeric goldens are committed, images are regenerated. |
-| At parity: tag `c-final`, delete `c/` | At parity: tag `c-final` in DGraphX and point its README here. |
+| At parity: tag `c-final`, delete `c/` | At parity: point DGraphX's README here; `tests/golden/SOURCE` pins its last commit (no tag). |
 | Top-level `benches/` | Benchmarks live in each crate's `benches/` (a virtual workspace has no package of its own). |
 | Crates `dgraphx-math`, `dgraphx-expr`, ... | Crates `dgx-math`, `dgx-expr`, ...; the binary is still `dgraphx`. |
 
@@ -45,8 +45,14 @@ in this separate repository instead, so the plan's layout changes like this:
 - [ ] **0.5 (DGraphX)** `Xvfb` smoke test in CI that renders every variant and
   uploads the goldens as an artifact. The workflow is written; it has not run
   yet because GitHub Actions jobs on this account fail to start.
-- [ ] **0.6 (DGraphX)** Baseline benchmarks: frame time per variant at 800x700,
-  coarse and full quality.
+- [x] **0.6 (DGraphX)** Baseline benchmarks: frame time per variant at 800x700,
+  coarse and full quality. C's dump gained `bench <scene> [frames]`: it times
+  30 frames at each quality, each after one not timed and each ended by
+  `XSync`, so the X server's drawing counts, and writes the median and the
+  fastest to `bench.txt`. DGraphX's `bench-scenes.txt` times every variant of
+  both modes from the start-up view; `scripts/bench.sh <DGraphX>` runs it next
+  to dgx's frames (numbers at 4.8). C's full frames on 4 cores: variant 1
+  takes 40 ms, variant 3 28 ms, the others 7 ms or less, 2D under 2 ms.
 - [x] **0.7 (dgx)** `scripts/sync-goldens.sh <DGraphX checkout>`: build, dump,
   import, write `SOURCE`. `dgx-golden` reads the numeric files; its tests check
   the committed set is complete and pinned to a clean commit.
@@ -451,13 +457,52 @@ out the exact arithmetic.
   in-app settings screen, may come in Phase 5. The tests check the flags
   render the frame the keys `Control_L 1 9 n n n n` do, and the smoke script
   checks the same in the window.
-- [ ] **4.8 Parity review.** Image goldens for every variant; frame times against
+- [x] **4.8 Parity review.** Image goldens for every variant; frame times against
   the C baseline from 0.6 (target: at least 30 fps at full quality for variants
-  1 and 3 at 800x700 on 4 cores).
-- [ ] **4.9 Retire C (DGraphX).** Tag `c-final`, point the README here, freeze
-  the last golden set.
+  1 and 3 at 800x700 on 4 cores). Every variant of both modes has image
+  goldens: the frames of all 63 scenes of C's dump match its images pixel for
+  pixel (`dgx-app/tests/golden_images.rs`), masking only the title screens'
+  `i` line and the solvers' time. Every row of the plan's parity checklist is
+  ticked there with the checks that cover it. The one row with no check of
+  its own, NaN regions, gained `dgx-app/tests/undefined.rs`: surfaces and the
+  graph of `f` that are undefined in part or everywhere draw nothing there,
+  through the renderer (the floor grid stays, half a unit below 0, where C
+  keeps the last surface's floor). Frame times: `examples/bench.rs` replays
+  DGraphX's `bench-scenes.txt` and times frames as C's dump does
+  (`state::prepare` and `Renderer::render`, without presenting);
+  `scripts/bench.sh <DGraphX>` prints both. Profiling found `dgx_math::c::int`
+  and the shaders not inlined into the rasterizer's inner loop across crates;
+  `#[inline]` made rendering about 25% faster, with the same pixels. Medians
+  of three runs at 800x700 on 4 cores, in ms (runs vary by about 15% here):
 
-*Exit:* the whole checklist passes.
+  | Variant | C full | dgx full | C coarse | dgx coarse |
+  |---|---|---|---|---|
+  | 3D 1, surface | 40.4 | 21.3 | 22.1 | 15.4 |
+  | 3D 2, tube | 7.0 | 3.7 | 7.0 | 4.7 |
+  | 3D 3, parametric surface | 27.7 | 19.5 | 21.3 | 16.0 |
+  | 3D 4, polyhedron | 3.1 | 0.4 | 3.0 | 0.5 |
+  | 3D 5, exact solution | 6.0 | 5.2 | 6.3 | 4.4 |
+  | 3D 6, Seidel-Gauss | 6.2 | 5.2 | 5.2 | 3.9 |
+  | 3D 7, Richardson | 5.6 | 4.8 | 5.2 | 4.2 |
+  | 2D 1 to 4 | 1.5 to 1.8 | 0.5 to 0.6 | (no coarse frames) | |
+  | 2D 5, BVP | 0.8 | 0.2 | | |
+
+  C's times include handing the frame to the X server and waiting for it to
+  draw (about 2.5 ms, most of variant 4's); dgx's end with the frame in
+  memory. In the window, presenting included (`DGRAPHX_TRACE`, rotating under
+  Xvfb), dgx draws a full frame of variant 1 in 26 ms (39 fps) and of variant
+  3 in 20 ms (50 fps): the target is met.
+- [x] **4.9 Retire C (DGraphX).** Tag `c-final`, point the README here, freeze
+  the last golden set. Done without the tag: the last C commit is DGraphX
+  92f5e6b, whose README and AGENTS.md say the program continues here and
+  whose plan has the whole checklist ticked, and `tests/golden/SOURCE` pins it
+  by hash (only `SOURCE` changed: the numeric goldens are the same).
+  `scripts/sync-goldens.sh` refuses any other commit unless given
+  `--new-source`, so running it on a checkout of that commit brings back the
+  images and rasterizer dumps, which are not committed, and changes nothing
+  else.
+
+*Exit:* the whole checklist passes. Met at 4.8.
 
 ## Phase 5: new features (only after parity)
 
