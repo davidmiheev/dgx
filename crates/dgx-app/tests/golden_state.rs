@@ -113,6 +113,7 @@ fn compare(scene: &str, golden: &Golden, state: &AppState) -> Vec<String> {
             match state.spacing {
                 Spacing::Uniform => 1.0,
                 Spacing::Chebyshev => 3.0,
+                Spacing::Given => 2.0,
             },
         ),
         ("state.nodes", state.nodes as f64),

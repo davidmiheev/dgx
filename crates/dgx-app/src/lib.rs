@@ -5,12 +5,16 @@
 //! [`state::Command`]s ([`keymap`] for keys, [`mouse`] for the mouse), calls
 //! [`state::update`] and presents what a [`Renderer`] draws: the plot, the
 //! [`title`] screens, and the expression [`editor`] over them. [`script`] plays
-//! the C version's scene scripts through the same maps. Library crates never depend on windowing crates; only
-//! this one does.
+//! the C version's scene scripts through the same maps. [`options`] and
+//! [`config`] check the start options `dgraphx` takes from its flags and its
+//! config file. Library crates never depend on windowing crates; only this
+//! one does.
 
+pub mod config;
 pub mod editor;
 pub mod keymap;
 pub mod mouse;
+pub mod options;
 pub mod pacing;
 pub mod plane;
 pub mod script;
@@ -40,9 +44,9 @@ pub const UNITS_PER_PX: f64 = 0.01;
 /// Domain of 3D variant 1: `[-5, 5]²`.
 const SURFACE_DOMAIN: (f64, f64) = (-5.0, 5.0);
 
-/// The 2D interpolation segment `[a, b]` (`a`, `b` in C's `main`); `C` and
-/// `V` zoom about its middle.
-pub(crate) const SEGMENT: (f64, f64) = (-5.0, 5.0);
+/// The 2D interpolation segment `[a, b]` unless another is given (`a`, `b`
+/// in C's `main`; [`state::AppState::segment`]).
+pub const SEGMENT: (f64, f64) = (-5.0, 5.0);
 
 /// How many canvas pixels each pixel of the font takes at display scale
 /// factor `scale`: the nearest whole number, at least 1.

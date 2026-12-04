@@ -2,8 +2,8 @@
 //! (`DrawWindowContent`) with [`dgx_plot::plane`]:
 //!
 //! 1. the axes, and the grid lines if shown (`x`);
-//! 2. in variants 1 to 3, the marks of the segment `[-5, 5]` and, with `a`,
-//!    of the nodes;
+//! 2. in variants 1 to 3, the marks of the segment (`[-5, 5]` unless given)
+//!    and, with `a`, of the nodes;
 //! 3. the node count, at the top left;
 //! 4. the graph of `f`, in variants 1 to 3, unless hidden (`Backspace`);
 //! 5. by variant: the Hermite interpolant in blue (1) or the spline in
@@ -12,13 +12,12 @@
 
 use dgx_expr::Slot;
 use dgx_math::bvp::{self, Equation};
-use dgx_math::interp::{self, NodeMode, Piecewise};
+use dgx_math::interp::{self, Piecewise};
 use dgx_plot::plane::{Painter, View};
 use dgx_render::Canvas;
 use dgx_render::palette::{self, COLUMNS, ROWS, Spec, named};
 
-use crate::SEGMENT;
-use crate::state::{AppState, Spacing};
+use crate::state::{self, AppState};
 
 /// Draw 2D variant `state.variant` (1 to 5) into `canvas` at display scale
 /// factor `scale`. The BVP's colours come from `palettes`.
@@ -33,20 +32,15 @@ pub fn draw(state: &AppState, scale: f64, palettes: &mut palette::Cache, canvas:
     }
     let f = state.exprs.get(Slot::F);
     let f = |x: f64| f.eval(&[x]);
-    let mode = match state.spacing {
-        Spacing::Uniform => NodeMode::Uniform,
-        Spacing::Chebyshev => NodeMode::Chebyshev,
-    };
-    let (a, b) = SEGMENT;
-    let nodes = interp::nodes(mode, a, b, state.nodes);
+    let nodes = state::nodes(state);
     let variant = state.variant;
     if matches!(variant, 1..=3) {
-        painter.segment(SEGMENT, &nodes, f, state.flags.axes);
+        painter.segment(state.segment, &nodes, f, state.flags.axes);
     }
     let count = format!("Number of interpolation nodes = {}", state.nodes);
     painter.label([20, 20], &count, green);
     if state.flags.plot && matches!(variant, 1..=3) {
-        painter.graph(f, SEGMENT);
+        painter.graph(f, state.segment);
     }
     match variant {
         1 => {

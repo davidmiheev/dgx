@@ -43,6 +43,13 @@
 #      dumps exactly what `--keys "Control_L 1 9 n n n n"` does, and the
 #      window started with them shows it; `Ctrl` twice and `1` keep the node
 #      count and reset the spacing, as `--2d --variant 1 --nodes 10` dumps;
+#      `--set u=...` dumps what the editor gives for the same text, and the
+#      window started with it shows it; a config file in the config
+#      directory, standing for the flags above, dumps and shows the same as
+#      they do (the script's own directory: a developer's file plays no part);
+#      nodes given by hand, `--nodes-at 0` and `n n`, dump the five evenly
+#      spaced nodes, and the window started on another segment shows what
+#      `--segment` dumps;
 #  17. without a display it exits with status 1 and says why;
 #  18. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
@@ -51,6 +58,9 @@
 set -uo pipefail
 bin=${1:-target/debug/dgraphx}
 tmp=$(mktemp -d)
+# A config directory of the script's own, empty but for one check.
+export XDG_CONFIG_HOME="$tmp/config"
+config="$XDG_CONFIG_HOME/dgraphx/config.toml"
 pid=
 cleanup() {
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
@@ -219,6 +229,19 @@ printf 'type )\nkey Return\n' > "$tmp/edit-fix.txt"
 dump "$tmp/edit-fixed.png" "${mouse[@]}" --script "$tmp/edit.txt" --script "$tmp/edit-fix.txt"
 distinct editor "$tmp/distance.png" "$tmp/edit-error.png"
 distinct "editor fixed" "$tmp/edit-error.png" "$tmp/edit-fixed.png"
+# --set gives the expression the editor does, before the keys.
+dump "$tmp/set.png" "${mouse[@]}" --set "u=sin(x)*cos(y)"
+same "set flag as the editor" "$tmp/edit-fixed.png" "$tmp/set.png"
+set_flags=(--size 640x480 --variant 1 --set "u=sin(x)*cos(y)")
+dump "$tmp/set-small.png" "${set_flags[@]}"
+distinct "set flag" "$tmp/v1-small.png" "$tmp/set-small.png"
+# Nodes given by hand: 0 between the ends, then two more, are 5 evenly.
+dump "$tmp/given.png" --size 640x480 --2d --variant 1 --nodes-at 0 --keys "n n"
+dump "$tmp/five.png" --size 640x480 --2d --variant 1 --nodes 5
+same "nodes given by hand" "$tmp/five.png" "$tmp/given.png"
+segment=(--size 640x480 --2d --variant 1 --segment 0,10 --nodes-at 1,2,6)
+dump "$tmp/segment.png" "${segment[@]}"
+distinct segment "$tmp/five.png" "$tmp/segment.png"
 # 2D mode, where the editor leaves off: nine zooms out take the grid to its
 # next level, a step a frame in the window, one an event in the dump (the
 # same level either way); `Tab` above picked the second equation.
@@ -365,6 +388,30 @@ shows "flags after Ctrl" "$tmp/flags-ctrl.png"
 key q
 wait "$pid"
 pid=
+
+start "${set_flags[@]}"
+shows "set flag" "$tmp/set-small.png"
+key q
+wait "$pid"
+pid=
+
+start "${segment[@]}"
+shows segment "$tmp/segment.png"
+key q
+wait "$pid"
+pid=
+
+# The config file, standing for the start-up flags above.
+mkdir -p "$(dirname "$config")"
+printf 'size = "640x480"\n2d = true\nvariant = 1\nnodes = 10\nspacing = "chebyshev"\n' > "$config"
+dump "$tmp/config.png"
+same "config file" "$tmp/flags.png" "$tmp/config.png"
+start
+shows "config file" "$tmp/flags.png"
+key q
+wait "$pid"
+pid=
+rm "$config"
 
 env -u DISPLAY -u WAYLAND_DISPLAY "$bin" --variant 1 > "$tmp/log" 2>&1
 status=$?
