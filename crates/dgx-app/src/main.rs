@@ -3,16 +3,29 @@
 //!
 //! `dgraphx` opens the window; `--dump frame.png` (or `.ppm`) renders the
 //! same frame headless instead. Without a display, the window fails with exit
-//! status 1; bad flags exit with status 2.
+//! status 1; bad flags, or a bad config file, exit with status 2.
 //!
-//! The start flags apply in this order, wherever they are: `--set` (what `i`
-//! edits: `--set "u=sin(x*y)"`, `--set iters=200`), `--data`, `--2d`,
-//! `--nodes`, `--spacing`, `--variant`; then `--keys` (X keysym names, as in
-//! C's scene scripts and `xdotool`: `--keys "x Right Right L"`) and
-//! `--script <file>` (keys, drags and wheel clicks; see `dgx_app::script`),
-//! in the order given. `--2d`, `--nodes` and `--spacing` stand for C's
-//! start-up prompts, which never ran (decision 0004); `Ctrl` keeps the node
-//! count and resets the spacing, as in C.
+//! The start options come from the flags and from the config file
+//! ([`dgx_app::config`]: `dgraphx/config.toml` in the user's config
+//! directory, or `--config <file>`; `--no-config` reads none). A flag
+//! replaces the file's value for its key, with these rules (decision 0005):
+//!
+//! - `--set` values, keys and scripts add to the file's, after them.
+//! - The nodes are a count with a spacing, or nodes given by hand: `--nodes`
+//!   or `--spacing` drop the file's `nodes-at`, `--nodes-at` its `nodes` and
+//!   `spacing`.
+//! - `--3d` starts in 3D whatever the file's `2d`, without its `spacing` and
+//!   `nodes-at`, which only a start in 2D takes (`Ctrl` resets them).
+//!
+//! They apply in this order, wherever they are: `--set` (what `i` edits:
+//! `--set "u=sin(x*y)"`, `--set iters=200`), `--data`, `--segment`, `--2d`,
+//! `--nodes`, `--spacing` or `--nodes-at`, `--variant`; then `--keys` (X
+//! keysym names, as in C's scene scripts and `xdotool`: `--keys "x Right
+//! Right L"`) and `--script <file>` (keys, drags and wheel clicks; see
+//! `dgx_app::script`), the file's first, then the flags' in the order given.
+//! `--2d`, `--nodes`, `--spacing`, `--nodes-at` and `--segment` stand for C's
+//! start-up prompts, which never ran (decisions 0004 and 0006); `Ctrl` keeps
+//! the node count and the segment, and resets the spacing, as in C.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -22,11 +35,12 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
-use dgx_app::Renderer;
+use dgx_app::config::{self, Config};
 use dgx_app::editor::{self, Target};
-use dgx_app::keymap::Key;
+use dgx_app::options::{self, MAX_SIDE};
 use dgx_app::script::{self, Step};
-use dgx_app::state::{self, AppState, Command, Spacing};
+use dgx_app::state::{self, AppState, Command, Mode, Spacing};
+use dgx_app::{Renderer, SEGMENT};
 use dgx_plot::Quality;
 use dgx_render::Canvas;
 
@@ -34,15 +48,20 @@ use dgx_render::Canvas;
 /// migration plan.
 const DEFAULT_SIZE: (usize, usize) = (state::WINDOW_SIZE.0 as usize, state::WINDOW_SIZE.1 as usize);
 
-const MAX_SIDE: usize = 16_384;
-
 const EXAMPLES: &str = "Examples:
   dgraphx --variant 1                           the window, on 3D variant 1
   dgraphx --dump frame.png --variant 1          the same frame, headless
   dgraphx --variant 1 --set \"u=sin(x)*cos(y)\"   another surface
   dgraphx --variant 1 --keys \"x Right Right L\"  after some keys
   dgraphx --2d --variant 2 --nodes 20 --spacing chebyshev
-                                                a spline on 20 Chebyshev nodes";
+                                                a spline on 20 Chebyshev nodes
+  dgraphx --2d --variant 1 --segment 0,10 --nodes-at 1,2,6
+                                                Hermite on 0, 1, 2, 6 and 10
+
+The start options can also be set in dgraphx/config.toml in the config
+directory ($XDG_CONFIG_HOME or ~/.config, ~/Library/Application Support on
+macOS, %APPDATA% on Windows), by the flags' names: variant = 1, 2d = true,
+[set] u = \"x*y\". Flags override it.";
 
 /// DGraphX: surfaces, curves, polyhedra and solvers in 3D, graphs and
 /// interpolation in 2D, drawn in software.
@@ -54,7 +73,7 @@ struct Args {
     #[arg(long, value_name = "FILE")]
     dump: Option<PathBuf>,
     /// The window's size, or the frame's, in logical pixels [default: 800x700]
-    #[arg(long, value_name = "WIDTHxHEIGHT", value_parser = parse_size)]
+    #[arg(long, value_name = "WIDTHxHEIGHT", value_parser = options::size)]
     size: Option<(usize, usize)>,
     /// The display scale of --dump's frame, 0.25 to 8 [default: 1]; the
     /// window takes the display's
@@ -63,18 +82,36 @@ struct Args {
     /// Start in 2D mode
     #[arg(long = "2d")]
     two_d: bool,
+    /// Start in 3D mode, the default, whatever the config file says
+    #[arg(long = "3d", conflicts_with = "two_d")]
+    three_d: bool,
     /// Start on variant N: 1 to 7 in 3D, 1 to 5 in 2D, 0 for the title screen
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     variant: Option<u8>,
     /// Start with N interpolation nodes, 2 to 100 [default: 6]
-    #[arg(long, value_name = "N", allow_negative_numbers = true, value_parser = parse_nodes)]
+    #[arg(long, value_name = "N", allow_negative_numbers = true, value_parser = options::parse_nodes)]
     nodes: Option<usize>,
-    /// Start with the nodes spaced so; needs --2d, as Ctrl resets the spacing
-    #[arg(long, value_name = "SPACING", requires = "two_d")]
+    /// Start with the nodes spaced so; in 2D only, as Ctrl resets the spacing
+    #[arg(long, value_name = "SPACING")]
     spacing: Option<SpacingArg>,
+    /// Start with these nodes between the segment's ends, given by hand:
+    /// "-2,0.5,3"; in 2D only. n and b add and remove one, 8 and 9 place
+    /// as many again
+    #[arg(
+        long,
+        value_name = "X,...",
+        allow_hyphen_values = true,
+        value_parser = parse_numbers,
+        conflicts_with_all = ["nodes", "spacing"]
+    )]
+    nodes_at: Option<Numbers>,
+    /// Interpolate on the segment from A to B, with the view centred on it
+    /// [default: -5,5]
+    #[arg(long, value_name = "A,B", allow_hyphen_values = true, value_parser = parse_segment)]
+    segment: Option<(f64, f64)>,
     /// Set what i edits: an expression (f, u, v, w, cx, cy, cz, px, py, pz) or
     /// iters, the solvers' sweep cap. Repeatable
-    #[arg(long = "set", value_name = "NAME=TEXT", value_parser = parse_set)]
+    #[arg(long = "set", value_name = "NAME=TEXT", value_parser = options::parse_set)]
     sets: Vec<(Target, String)>,
     /// Press keys first, by X keysym name: "x Right Right L". Repeatable, in
     /// order with --script
@@ -87,6 +124,13 @@ struct Args {
     /// Read the polyhedron of 3D variant 4 from FILE [default: data.txt]
     #[arg(long, value_name = "FILE")]
     data: Option<PathBuf>,
+    /// Read the start options from FILE instead of the config directory's
+    /// dgraphx/config.toml
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
+    config: Option<PathBuf>,
+    /// Read no config file
+    #[arg(long)]
+    no_config: bool,
 }
 
 /// `--spacing`'s values.
@@ -98,9 +142,22 @@ enum SpacingArg {
     Chebyshev,
 }
 
+impl From<SpacingArg> for Spacing {
+    fn from(spacing: SpacingArg) -> Spacing {
+        match spacing {
+            SpacingArg::Uniform => Spacing::Uniform,
+            SpacingArg::Chebyshev => Spacing::Chebyshev,
+        }
+    }
+}
+
 /// The steps of one `--keys` or `--script`.
 #[derive(Clone, Debug)]
 struct Steps(Vec<Step>);
+
+/// The numbers of `--nodes-at`.
+#[derive(Clone, Debug)]
+struct Numbers(Vec<f64>);
 
 #[derive(Debug, PartialEq)]
 enum Cli {
@@ -116,22 +173,25 @@ enum Cli {
 }
 
 /// Where the app starts: with the values of `sets`, on `variant` (0: the
-/// title screen) of 3D mode, or of 2D mode if `two_d`, with `nodes`
-/// interpolation nodes and their `spacing` if given, then after `steps`
-/// (keys, drags, wheel clicks), with the polyhedron's file `data` if given.
+/// title screen) of 3D mode, or of 2D mode if `two_d`, with the `segment`,
+/// `nodes` interpolation nodes and their `spacing`, or the nodes `given`
+/// between the segment's ends, if given, then after `steps` (keys, drags,
+/// wheel clicks), with the polyhedron's file `data` if given.
 #[derive(Debug, Default, PartialEq)]
 struct Start {
     sets: Vec<(Target, String)>,
     two_d: bool,
     variant: u8,
+    segment: Option<(f64, f64)>,
     nodes: Option<usize>,
     spacing: Option<Spacing>,
+    given: Option<Vec<f64>>,
     steps: Vec<Step>,
     data: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
-    let cli = match parse_args(std::env::args_os()) {
+    let cli = match parse_args(std::env::args_os(), config::default_path()) {
         Ok(cli) => cli,
         Err(err) => {
             // --help and --version print to stdout with status 0, bad flags
@@ -173,6 +233,9 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
         height: height as f64,
     };
     state::update(&mut app, resize);
+    if let Some((a, b)) = start.segment {
+        state::update(&mut app, Command::SetSegment { a, b });
+    }
     if start.two_d {
         state::update(&mut app, Command::ToggleMode);
     }
@@ -181,6 +244,9 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     }
     if let Some(spacing) = start.spacing {
         state::update(&mut app, Command::SetSpacing(spacing));
+    }
+    if let Some(given) = &start.given {
+        state::update(&mut app, Command::GiveNodes(given.clone()));
     }
     if start.variant > 0 {
         state::update(&mut app, Command::SelectVariant(start.variant));
@@ -194,7 +260,6 @@ fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     }
     app
 }
-
 #[cfg(feature = "window")]
 fn window((width, height): (usize, usize), start: &Start) -> ExitCode {
     let state = initial_state((width, height), start);
@@ -249,10 +314,12 @@ fn physical((width, height): (usize, usize), scale: f64) -> (usize, usize) {
     (side(width), side(height))
 }
 
-/// The command line `argv` (the program's name first) as what to do. The
-/// error is clap's, for its usage text and exit status; `--help` and
-/// `--version` come back as errors too.
-fn parse_args<I>(argv: I) -> Result<Cli, clap::Error>
+/// The command line `argv` (the program's name first) as what to do, with
+/// the config file at `default_config` unless the flags name another or
+/// none; a missing default file is no error. The error is clap's, for its
+/// usage text and exit status; `--help` and `--version` come back as errors
+/// too.
+fn parse_args<I>(argv: I, default_config: Option<PathBuf>) -> Result<Cli, clap::Error>
 where
     I: IntoIterator,
     I::Item: Into<OsString> + Clone,
@@ -261,21 +328,82 @@ where
     let matches = command.try_get_matches_from_mut(argv)?;
     let args = Args::from_arg_matches(&matches)?;
     let mut invalid = |message: String| command.error(ErrorKind::ValueValidation, message);
-    // Checked once the mode is known, wherever --2d is.
-    let mode = if args.two_d {
-        state::Mode::TwoD
-    } else {
-        state::Mode::ThreeD
+
+    let path = match (&args.config, args.no_config) {
+        (Some(path), _) => Some(path.clone()),
+        (None, true) => None,
+        (None, false) => default_config.filter(|path| path.is_file()),
     };
-    let variant = args.variant.unwrap_or(0);
-    let max = mode.max_variant();
-    if variant > max {
-        let mode = if args.two_d { "2D" } else { "3D" };
-        return Err(invalid(format!(
-            "invalid value '{variant}' for '--variant <N>': expected 0 to {max} in {mode}"
-        )));
+    let file = path.as_ref().map(|path| path.display().to_string());
+    let c = match &path {
+        Some(path) => config::load(path)
+            .map_err(|err| invalid(format!("config file {}: {err}", path.display())))?,
+        None => Config::default(),
+    };
+    // Names a value of the config file in an error.
+    let in_file = |key: &str| format!("{key} in {}", file.as_deref().unwrap_or("?"));
+
+    let two_d = !args.three_d && (args.two_d || c.two_d.unwrap_or(false));
+    let mode = if two_d { Mode::TwoD } else { Mode::ThreeD };
+    let variant = match (args.variant, c.variant) {
+        (Some(n), _) => options::variant(n.into(), mode)
+            .map_err(|err| invalid(format!("invalid value '{n}' for '--variant <N>': {err}")))?,
+        (None, Some(n)) => options::variant(n, mode)
+            .map_err(|err| invalid(format!("{}: {err}", in_file(&format!("variant = {n}")))))?,
+        (None, None) => 0,
+    };
+
+    // The nodes: a count with a spacing, or given by hand; the flags' kind
+    // replaces the file's.
+    let (mut nodes, mut spacing, mut nodes_at) = (c.nodes, c.spacing, c.nodes_at);
+    let flag_given = args.nodes_at.is_some();
+    if let Some(Numbers(at)) = args.nodes_at {
+        (nodes, spacing, nodes_at) = (None, None, Some(at));
+    } else if args.nodes.is_some() || args.spacing.is_some() {
+        nodes = args.nodes.or(nodes);
+        spacing = args.spacing.map(Spacing::from).or(spacing);
+        nodes_at = None;
     }
-    // --keys and --script, in the order given.
+    if args.three_d {
+        // The file's start in 2D gives way.
+        spacing = args.spacing.map(Spacing::from);
+        if !flag_given {
+            nodes_at = None;
+        }
+    }
+    if !two_d {
+        let why = "a start in 2D only (--2d, or 2d = true in the config file): Ctrl resets it";
+        if spacing.is_some() {
+            let what = match args.spacing {
+                Some(_) => "--spacing".to_owned(),
+                None => in_file("spacing"),
+            };
+            return Err(invalid(format!("{what} needs {why}")));
+        }
+        if nodes_at.is_some() {
+            let what = match flag_given {
+                true => "--nodes-at".to_owned(),
+                false => in_file("nodes-at"),
+            };
+            return Err(invalid(format!("{what} needs {why}")));
+        }
+    }
+    let segment = args.segment.or(c.segment);
+    let given = match nodes_at {
+        Some(at) => Some(
+            options::given(segment.unwrap_or(SEGMENT), &at).map_err(|err| {
+                let what = match flag_given {
+                    true => "--nodes-at".to_owned(),
+                    false => in_file("nodes-at"),
+                };
+                invalid(format!("{what}: {err}"))
+            })?,
+        ),
+        None => None,
+    };
+
+    // The file's keys and script, then --keys and --script in the order
+    // given.
     let mut steps: Vec<(usize, Steps)> = Vec::new();
     for (id, values) in [("keys", args.keys), ("script", args.script)] {
         let at = matches.indices_of(id).into_iter().flatten();
@@ -283,18 +411,21 @@ where
     }
     steps.sort_by_key(|&(at, _)| at);
     let start = Start {
-        sets: args.sets,
-        two_d: args.two_d,
+        sets: c.sets.into_iter().chain(args.sets).collect(),
+        two_d,
         variant,
-        nodes: args.nodes,
-        spacing: args.spacing.map(|spacing| match spacing {
-            SpacingArg::Uniform => Spacing::Uniform,
-            SpacingArg::Chebyshev => Spacing::Chebyshev,
-        }),
-        steps: steps.into_iter().flat_map(|(_, steps)| steps.0).collect(),
-        data: args.data,
+        segment,
+        nodes,
+        spacing,
+        given,
+        steps: c
+            .steps
+            .into_iter()
+            .chain(steps.into_iter().flat_map(|(_, steps)| steps.0))
+            .collect(),
+        data: args.data.or(c.data),
     };
-    let size = args.size.unwrap_or(DEFAULT_SIZE);
+    let size = args.size.or(c.size).unwrap_or(DEFAULT_SIZE);
     Ok(match args.dump {
         Some(path) => {
             let scale = args.scale.unwrap_or(1.0);
@@ -315,16 +446,6 @@ where
     })
 }
 
-fn parse_size(value: &str) -> Result<(usize, usize), String> {
-    let bad = || format!("expected <width>x<height>, each 1 to {MAX_SIDE}");
-    let (w, h) = value.split_once('x').ok_or_else(bad)?;
-    let side = |s: &str| match s.parse::<usize>() {
-        Ok(n) if (1..=MAX_SIDE).contains(&n) => Ok(n),
-        _ => Err(bad()),
-    };
-    Ok((side(w)?, side(h)?))
-}
-
 fn parse_scale(value: &str) -> Result<f64, String> {
     match value.parse::<f64>() {
         Ok(s) if (0.25..=8.0).contains(&s) => Ok(s),
@@ -332,66 +453,31 @@ fn parse_scale(value: &str) -> Result<f64, String> {
     }
 }
 
-fn parse_nodes(value: &str) -> Result<usize, String> {
-    let (lo, hi) = state::NODE_RANGE;
-    match value.parse::<usize>() {
-        Ok(n) if (lo..=hi).contains(&n) => Ok(n),
-        _ => Err(format!("expected {lo} to {hi}")),
-    }
+fn parse_numbers(value: &str) -> Result<Numbers, String> {
+    options::numbers(value).map(Numbers)
 }
 
-/// `<name>=<text>`: a target of the editor and text it takes.
-fn parse_set(value: &str) -> Result<(Target, String), String> {
-    let names = || {
-        let names: Vec<&str> = Target::ALL.iter().map(|t| t.name()).collect();
-        names.join(", ")
-    };
-    let Some((name, text)) = value.split_once('=') else {
-        return Err(format!(
-            "expected <name>=<text>, a name being one of {}",
-            names()
-        ));
-    };
-    let target = Target::from_name(name.trim())
-        .ok_or_else(|| format!("no '{}' to set; expected one of {}", name.trim(), names()))?;
-    if text.trim().is_empty() {
-        return Err(format!("{} is empty", target.label()));
-    }
-    editor::check(target, text).map_err(|err| format!("{}: {err}", target.label()))?;
-    Ok((target, text.to_owned()))
+fn parse_segment(value: &str) -> Result<(f64, f64), String> {
+    options::segment(&options::numbers(value)?)
 }
 
 fn parse_keys(value: &str) -> Result<Steps, String> {
-    let step = |name: &str| {
-        let key = Key::from_keysym(name).ok_or_else(|| {
-            format!(
-                "unknown key '{name}'; use X keysym names such as Right, Return, BackSpace, \
-                 Control_L, plus or x"
-            )
-        })?;
-        Ok(Step::Key { key, count: 1 })
-    };
-    value
-        .split_whitespace()
-        .map(step)
-        .collect::<Result<_, _>>()
-        .map(Steps)
+    options::keys(value).map(Steps)
 }
 
 fn parse_script(value: &str) -> Result<Steps, String> {
-    let text = std::fs::read_to_string(value).map_err(|err| format!("cannot read it: {err}"))?;
-    script::parse(&text)
-        .map(Steps)
-        .map_err(|err| err.to_string())
+    options::script(Path::new(value)).map(Steps)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dgx_app::keymap::Key;
     use dgx_expr::Slot;
 
+    /// The command line `list`, with no config file unless it names one.
     fn parse(list: &[&str]) -> Result<Cli, clap::Error> {
-        parse_args(std::iter::once("dgraphx").chain(list.iter().copied()))
+        parse_args(std::iter::once("dgraphx").chain(list.iter().copied()), None)
     }
 
     /// The message of a bad command line, which exits with status 2.
@@ -646,10 +732,7 @@ mod tests {
             "{err}"
         );
         let err = error(&["--spacing", "chebyshev"]);
-        assert!(
-            err.contains("required arguments were not provided:\n  --2d"),
-            "{err}"
-        );
+        assert!(err.contains("--spacing needs a start in 2D only"), "{err}");
         assert!(error(&["--2d", "--nodes"]).contains("a value is required for '--nodes <N>'"));
         assert!(error(&["--2d", "--spacing"]).contains("a value is required for '--spacing"));
     }
@@ -790,6 +873,260 @@ mod tests {
         assert_eq!(frame(&flags), frame(&typed));
     }
 
+    /// A temporary directory, removed when dropped.
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(name: &str) -> Dir {
+            let dir = std::env::temp_dir().join(format!("dgraphx-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Dir(dir)
+        }
+
+        fn file(&self, name: &str, text: &str) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_owned()
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The command line `list`, with `default` as the default config file.
+    fn with_config(list: &[&str], default: &str) -> Result<Cli, clap::Error> {
+        let argv = std::iter::once("dgraphx").chain(list.iter().copied());
+        parse_args(argv, Some(PathBuf::from(default)))
+    }
+
+    fn start_with(list: &[&str], default: &str) -> Start {
+        match with_config(list, default).unwrap() {
+            Cli::Window { start, .. } | Cli::Dump { start, .. } => start,
+        }
+    }
+
+    #[test]
+    fn a_config_file_stands_for_its_flags() {
+        let dir = Dir::new("config-flags");
+        dir.file("scene.txt", "drag 1 300 200 60 -24 1\n");
+        let config = dir.file(
+            "config.toml",
+            r#"
+            size = "320x240"
+            variant = 1
+            keys = "x Right"
+            script = "scene.txt"
+            [set]
+            u = "sin(x)*cos(y)"
+            "#,
+        );
+        let script = dir.0.join("scene.txt");
+        let flags = [
+            "--size",
+            "320x240",
+            "--variant",
+            "1",
+            "--set",
+            "u=sin(x)*cos(y)",
+            "--keys",
+            "x Right",
+            "--script",
+            script.to_str().unwrap(),
+        ];
+        let from_flags = parse(&flags).unwrap();
+        // Read as the default file, or named with --config.
+        assert_eq!(with_config(&[], &config).unwrap(), from_flags);
+        assert_eq!(parse(&["--config", &config]).unwrap(), from_flags);
+        let Cli::Window { size, start } = from_flags else {
+            panic!("window")
+        };
+        assert_eq!(size, (320, 240));
+        let mut canvas = Canvas::new(320, 240);
+        let app = initial_state(size, &start);
+        Renderer::new().render(&app, Quality::Full, 1.0, &mut canvas);
+        assert!(canvas.color().iter().any(|&c| c != dgx_app::BACKGROUND));
+        // --no-config, and a default file that is not there.
+        assert_eq!(start_with(&["--no-config"], &config), Start::default());
+        let missing = dir.0.join("none.toml");
+        assert_eq!(start_with(&[], missing.to_str().unwrap()), Start::default());
+        let err = error(&["--config", missing.to_str().unwrap()]);
+        assert!(err.contains("none.toml: cannot read it: "), "{err}");
+        let err = error(&["--config", &config, "--no-config"]);
+        assert!(err.contains("cannot be used with"), "{err}");
+    }
+
+    #[test]
+    fn flags_override_the_config_file() {
+        let dir = Dir::new("config-override");
+        let config = dir.file(
+            "config.toml",
+            "2d = true\nvariant = 2\nnodes = 12\nspacing = 'chebyshev'\nsegment = [0, 10]\n\
+             keys = 'x'\n[set]\nf = 'x'\niters = 9\n",
+        );
+        let file = start_with(&[], &config);
+        assert_eq!(
+            (file.two_d, file.variant, file.nodes, file.spacing),
+            (true, 2, Some(12), Some(Spacing::Chebyshev))
+        );
+        let flags = start_with(
+            &[
+                "--variant",
+                "3",
+                "--nodes",
+                "7",
+                "--set",
+                "f=x*x",
+                "--keys",
+                "y",
+            ],
+            &config,
+        );
+        assert_eq!((flags.variant, flags.nodes), (3, Some(7)));
+        assert_eq!(
+            flags.spacing,
+            Some(Spacing::Chebyshev),
+            "a count keeps the spacing"
+        );
+        assert_eq!(flags.segment, Some((0.0, 10.0)));
+        let f = |text: &str| (Target::Expr(Slot::F), text.to_owned());
+        assert_eq!(flags.sets, [f("x"), (Target::Iters, "9".into()), f("x*x")]);
+        assert_eq!(flags.steps, keys("x y"), "the file's keys first");
+        // Nodes given by hand replace the file's count and spacing.
+        let given = start_with(&["--nodes-at", "4,1"], &config);
+        assert_eq!((given.nodes, given.spacing), (None, None));
+        assert_eq!(given.given, Some(vec![1.0, 4.0]));
+        let err = with_config(&["--nodes-at", "-1"], &config)
+            .unwrap_err()
+            .to_string();
+        let between = "--nodes-at: -1 is not strictly between the segment's ends, 0 and 10";
+        assert!(err.contains(between), "{err}");
+        // --3d leaves the file's start in 2D, but not its count.
+        let three_d = start_with(&["--3d", "--variant", "6"], &config);
+        assert_eq!((three_d.two_d, three_d.variant), (false, 6));
+        assert_eq!((three_d.nodes, three_d.spacing), (Some(12), None));
+        assert_eq!(start_with(&["--3d"], &config).variant, 2);
+    }
+
+    #[test]
+    fn the_config_file_is_checked() {
+        let dir = Dir::new("config-checked");
+        let bad = dir.file("bad.toml", "2d = true\nnodes = 101\n");
+        let err = with_config(&[], &bad).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        let err = err.to_string();
+        assert!(err.contains("config file "), "{err}");
+        let line = "bad.toml: line 2, column 9: nodes: expected 2 to 100";
+        assert!(err.contains(line), "{err}");
+        // A flag does not excuse a bad value in the file.
+        assert!(with_config(&["--nodes", "5"], &bad).is_err());
+        let spacing = dir.file("spacing.toml", "spacing = 'chebyshev'\n");
+        let err = with_config(&[], &spacing).unwrap_err().to_string();
+        assert!(err.contains("spacing in "), "{err}");
+        assert!(
+            err.contains("spacing.toml needs a start in 2D only"),
+            "{err}"
+        );
+        assert_eq!(
+            start_with(&["--2d"], &spacing).spacing,
+            Some(Spacing::Chebyshev)
+        );
+        let variant = dir.file("variant.toml", "variant = 7\n");
+        let err = with_config(&["--2d"], &variant).unwrap_err().to_string();
+        assert!(err.contains("variant = 7 in "), "{err}");
+        assert!(err.contains("variant.toml: expected 0 to 5 in 2D"), "{err}");
+    }
+
+    #[test]
+    fn nodes_given_by_hand() {
+        let given = start(&["--2d", "--variant", "1", "--nodes-at", "2.5, -2.5,0"]);
+        assert_eq!(given.given, Some(vec![-2.5, 0.0, 2.5]));
+        let app = initial_state((800, 700), &given);
+        assert_eq!((app.nodes, app.spacing), (5, Spacing::Given));
+        assert_eq!(app.given, [-5.0, -2.5, 0.0, 2.5, 5.0]);
+        // Five evenly spaced nodes, given by hand, or reached with n.
+        let five = start(&["--2d", "--variant", "1", "--nodes", "5"]);
+        assert_eq!(frame(&given), frame(&five));
+        let mut inserted = start(&["--2d", "--variant", "1", "--nodes-at", "0"]);
+        inserted.steps = keys("n n");
+        assert_eq!(frame(&inserted), frame(&five));
+        // 8 places as many evenly: 3 nodes by hand, 2 more, then 8.
+        let mut placed = start(&["--2d", "--variant", "1", "--nodes-at", "1"]);
+        placed.steps = keys("n n 8");
+        assert_eq!(frame(&placed), frame(&five));
+        // b removes the inner node closest to its neighbours, the first of
+        // -4 and 4.5.
+        let mut removed = start(&["--2d", "--variant", "2", "--nodes-at", "-4,0,4.5"]);
+        removed.steps = keys("b");
+        let app = initial_state((800, 700), &removed);
+        assert_eq!(app.given, [-5.0, 0.0, 4.5, 5.0]);
+
+        for (flags, message) in [
+            (
+                &["--nodes-at", "1"][..],
+                "--nodes-at needs a start in 2D only",
+            ),
+            (
+                &["--2d", "--nodes-at", "5"],
+                "--nodes-at: 5 is not strictly between",
+            ),
+            (
+                &["--2d", "--nodes-at", "1,1"],
+                "--nodes-at: 1 is given twice",
+            ),
+            (&["--2d", "--nodes-at", "1,x"], "'x' is not a number"),
+            (
+                &["--2d", "--nodes-at", "1", "--nodes", "4"],
+                "cannot be used with",
+            ),
+            (
+                &["--2d", "--nodes-at", "1", "--spacing", "uniform"],
+                "cannot be used with",
+            ),
+        ] {
+            let err = error(flags);
+            assert!(err.contains(message), "{flags:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn another_segment() {
+        let default = start(&["--2d", "--variant", "1"]);
+        let same = start(&["--2d", "--variant", "1", "--segment", "-5,5"]);
+        assert_eq!(frame(&default), frame(&same));
+        let moved = start(&["--2d", "--variant", "1", "--segment", "0, 10"]);
+        let app = initial_state((800, 700), &moved);
+        assert_eq!(app.segment, (0.0, 10.0));
+        assert_eq!(app.plane.window(), [1.0, 9.0, -3.5, 3.5], "centred on 5");
+        assert_eq!(state::nodes(&app), [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+        assert_ne!(frame(&moved), frame(&default));
+        // Ctrl twice keeps the segment and centres the view on it again; v
+        // zooms out about its middle.
+        let mut again = start(&["--segment", "0,10", "--nodes", "3"]);
+        again.steps = keys("Control_L 1 Right Control_L Control_L 1 v");
+        let app = initial_state((800, 700), &again);
+        let [x0, x1, ..] = app.plane.window();
+        assert!(((x0 + x1) / 2.0 - 5.0).abs() < 1e-12, "{x0} {x1}");
+        assert_eq!(state::nodes(&app), [0.0, 5.0, 10.0]);
+        // Nodes given by hand go between its ends.
+        let given = start(&["--2d", "--segment", "-1,1", "--nodes-at", "0.5"]);
+        let app = initial_state((800, 700), &given);
+        assert_eq!(app.given, [-1.0, 0.5, 1.0]);
+
+        for (value, message) in [
+            ("5,-5", "expected a < b, not 5 and -5"),
+            ("1", "expected two ends, a and b, not 1"),
+            ("0,1e9", "expected ends within 1e6 of 0"),
+            ("0,inf", "expected ends within"),
+        ] {
+            let err = error(&["--segment", value]);
+            let expected = format!("invalid value '{value}' for '--segment <A,B>': {message}");
+            assert!(err.contains(&expected), "{err}");
+        }
+    }
+
     #[test]
     fn rejects_bad_input() {
         assert!(error(&["--dump"]).contains("a value is required for '--dump <FILE>'"));
@@ -798,9 +1135,6 @@ mod tests {
         assert!(error(&["--frobnicate"]).contains("unexpected argument '--frobnicate'"));
         assert!(error(&["--varient", "1"]).contains("a similar argument exists: '--variant'"));
         assert!(error(&["--dump", "a.ppm", "--variant", "8"]).contains("expected 0 to 7 in 3D"));
-        for size in ["64", "0x10", "10x", "x10", "-1x5", "99999x10"] {
-            assert!(parse_size(size).is_err(), "{size}");
-        }
         let err = error(&["--size", "64"]);
         assert!(
             err.contains("expected <width>x<height>, each 1 to 16384"),
@@ -827,13 +1161,18 @@ mod tests {
             "--size",
             "--scale",
             "--2d",
+            "--3d",
             "--variant",
             "--nodes",
             "--spacing",
+            "--nodes-at",
+            "--segment",
             "--set",
             "--keys",
             "--script",
             "--data",
+            "--config",
+            "--no-config",
             "--version",
         ] {
             assert!(

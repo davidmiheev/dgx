@@ -23,8 +23,10 @@ frame of the C version's scene script matches its images pixel for pixel, and
 frames are faster than C's ([below](#build)). The C version,
 [DGraphX](https://github.com/davidmiheev/DGraphX), is retired; the golden data
 is frozen at its last commit (`tests/golden/SOURCE`). Phase 5, new
-features, has begun: the flags are on `clap`, and `--set` gives an expression
-at start-up ([`docs/STEPS.md`](docs/STEPS.md), step 5.1).
+features, has begun ([`docs/STEPS.md`](docs/STEPS.md), steps 5.1 to 5.3): the
+flags are on `clap`, `--set` gives an expression at start-up, a config file
+([below](#the-config-file)) holds the start options, and 2D mode takes nodes
+given by hand and another segment.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -77,6 +79,7 @@ cargo run -p dgx-app -- --dump frame.png --variant 1 --script scene.txt         
 cargo run -p dgx-app -- --dump frame.png --variant 4 --data tests/golden/data.txt # a polyhedron
 cargo run --release -p dgx-app -- --2d --variant 2 --nodes 20 --spacing chebyshev  # 2D, a spline on 20 Chebyshev nodes
 cargo run --release -p dgx-app -- --variant 1 --set "u=sin(x)*cos(y)"  # another surface
+cargo run --release -p dgx-app -- --2d --variant 1 --segment 0,10 --nodes-at 1,2,6  # nodes given by hand
 cargo run -p dgx-app -- --help                                              # every flag
 cargo test --workspace
 ```
@@ -107,6 +110,37 @@ and 40 ms in C ([`docs/STEPS.md`](docs/STEPS.md), step 4.8).
 ```sh
 scripts/bench.sh ../DGraphX
 ```
+
+## The config file
+
+`dgraphx` reads its start options from `dgraphx/config.toml` in the config
+directory, when the file is there: `$XDG_CONFIG_HOME` or `~/.config` on Linux
+and BSD, `$XDG_CONFIG_HOME` or `~/Library/Application Support` on macOS,
+`%APPDATA%` on Windows. `--config <file>` reads another file and `--no-config`
+none. Its keys are the start flags' names, checked as the flags are; unknown
+keys are an error, and so is a bad value, with its line and column:
+
+```toml
+size = "1024x768"
+2d = true
+variant = 1
+nodes = 12                # or nodes-at = [-2, 0, 1.5]
+spacing = "chebyshev"
+segment = [-4, 6]
+keys = "x Return"
+script = "start.txt"      # paths are from the file's directory
+data = "cube.txt"
+
+[set]
+f = "sin(x)/x"
+iters = 200
+```
+
+A flag replaces the file's value. `[set]`, `keys` and `script` come first and
+the flags' after them. A flag for the nodes of one kind, a count and spacing
+or nodes given by hand, drops the file's keys of the other, and `--3d` starts
+in 3D whatever the file says
+([`docs/decisions/0005-config-file.md`](docs/decisions/0005-config-file.md)).
 
 ## Keys
 
@@ -160,8 +194,19 @@ window images pixel for pixel.
 prompts, which never run there: it always starts in 3D. They take effect
 before `--keys` and `--script`, so
 `--2d --variant 1 --nodes 10 --spacing chebyshev` starts where the keys
-`Control_L 1 9 n n n n` lead. C's nodes given by hand are not ported
+`Control_L 1 9 n n n n` lead
 ([`docs/decisions/0004-start-up-options.md`](docs/decisions/0004-start-up-options.md)).
+
+`--nodes-at <x,...>` gives the nodes by hand, as C's prompt would have: the
+inner ones, since the segment's ends are always nodes, up to 98 of them.
+There `n` puts a node in the middle of the widest gap and `b` takes out the
+inner node closest to its neighbours, so that scripts give the same frame
+every time; `8`, `9` and `Ctrl` go back to evenly spaced or Chebyshev nodes.
+`--segment <a,b>` interpolates on `[a, b]` instead of `[-5, 5]`: the nodes,
+the marks and the graph of `f` move to it, the view is centred on it, and `c`
+and `v` zoom about its middle. It stays after `Ctrl`, and the boundary value
+problem keeps `[0, 1]`
+([`docs/decisions/0006-nodes-by-hand-and-segment.md`](docs/decisions/0006-nodes-by-hand-and-segment.md)).
 
 ## The polyhedron
 

@@ -11,8 +11,10 @@
 //! takes `df` as a parameter, so it can use an exact derivative when the
 //! expression engine provides one.
 //!
-//! Not ported: random node insertion and removal (C's node mode 2). Only the
-//! start-up prompts that never run (`dim` starts at 3) could select it.
+//! Nodes given by hand (C's node mode 2, which only the start-up prompts that
+//! never run could select) gain and lose nodes with [`insert`] and
+//! [`remove`], which choose where by a rule instead of C's `rand()` (decision
+//! 0006 in `docs/decisions/`).
 
 /// Fewest interpolation nodes (`b` stops here in C).
 pub const MIN_NODES: usize = 2;
@@ -60,6 +62,37 @@ pub fn nodes(mode: NodeMode, a: f64, b: f64, n: usize) -> Vec<f64> {
             })
             .collect(),
     }
+}
+
+/// Insert a node in the middle of the widest gap between neighbours (the
+/// first, on a tie). C inserts one at a random place.
+///
+/// # Panics
+///
+/// If `nodes` has fewer than two.
+pub fn insert(nodes: &mut Vec<f64>) {
+    assert!(nodes.len() >= MIN_NODES, "need at least {MIN_NODES} nodes");
+    let mut at = 1;
+    for i in 2..nodes.len() {
+        if nodes[i] - nodes[i - 1] > nodes[at] - nodes[at - 1] {
+            at = i;
+        }
+    }
+    let middle = nodes[at - 1] / 2.0 + nodes[at] / 2.0;
+    nodes.insert(at, middle);
+}
+
+/// Remove the inner node closest to its neighbours, the one with the
+/// smallest `x[i + 1] - x[i - 1]` (the first, on a tie); the ends stay. C
+/// removes an inner node at random. With no inner node, nothing changes.
+pub fn remove(nodes: &mut Vec<f64>) {
+    let span = |i: usize| nodes[i + 1] - nodes[i - 1];
+    let Some(at) =
+        (1..nodes.len().saturating_sub(1)).reduce(|a, i| if span(i) < span(a) { i } else { a })
+    else {
+        return;
+    };
+    nodes.remove(at);
 }
 
 /// A piecewise cubic on increasing nodes.
@@ -249,6 +282,34 @@ mod tests {
         let p = Piecewise::spline(vec![0.0, 1.0], cubic, dcubic);
         assert_eq!(p.coeffs().len(), 1);
         assert!((p.eval(0.5) - cubic(0.5)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn insert_splits_the_widest_gap_and_remove_undoes_it() {
+        let mut x = vec![-5.0, 0.0, 5.0];
+        insert(&mut x);
+        assert_eq!(x, [-5.0, -2.5, 0.0, 5.0], "the first of two widest gaps");
+        let mut back = x.clone();
+        remove(&mut back);
+        assert_eq!(back, [-5.0, 0.0, 5.0], "n then b");
+        insert(&mut x);
+        assert_eq!(x, nodes(NodeMode::Uniform, -5.0, 5.0, 5));
+        remove(&mut x);
+        assert_eq!(x, [-5.0, 0.0, 2.5, 5.0], "the first of three alike");
+        let mut x = vec![-5.0, 4.0, 4.5, 5.0];
+        insert(&mut x);
+        assert_eq!(x, [-5.0, -0.5, 4.0, 4.5, 5.0]);
+        remove(&mut x);
+        assert_eq!(
+            x,
+            [-5.0, -0.5, 4.0, 5.0],
+            "4.5 is closest to its neighbours"
+        );
+        let mut ends = vec![-1.0, 1.0];
+        remove(&mut ends);
+        assert_eq!(ends, [-1.0, 1.0], "the ends stay");
+        insert(&mut ends);
+        assert_eq!(ends, [-1.0, 0.0, 1.0]);
     }
 
     #[test]

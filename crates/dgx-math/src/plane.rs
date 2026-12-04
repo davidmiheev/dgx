@@ -55,6 +55,16 @@ impl Plane {
         plane
     }
 
+    /// A fresh view centred on `(x, 0)`: [`Plane::new`] moved sideways, the
+    /// same view when `x` is 0.
+    pub fn centred(width: f64, height: f64, x: f64) -> Self {
+        let mut plane = Self::new(width, height);
+        plane.xmin = x;
+        plane.xmax = x;
+        plane.resize(width, height);
+        plane
+    }
+
     /// A view as C's state has it: the window `[xmin, xmax, ymin, ymax]`,
     /// the scale `[xc, yc]`, the grid level and the window it was set at
     /// (`[gridleft, gridright, griddown, gridup]`), for a window of `width` x
@@ -195,6 +205,10 @@ mod tests {
         let plane = Plane::new(800.0, 700.0);
         assert_eq!(plane.window(), [-4.0, 4.0, -3.5, 3.5]);
         assert_eq!(plane.scale(), [0.01, 0.01]);
+        assert_eq!(Plane::centred(800.0, 700.0, 0.0), plane);
+        let moved = Plane::centred(800.0, 700.0, 10.0);
+        assert_eq!(moved.window(), [6.0, 14.0, -3.5, 3.5]);
+        assert_eq!((moved.scale(), moved.level()), (plane.scale(), 0));
     }
 
     #[test]
