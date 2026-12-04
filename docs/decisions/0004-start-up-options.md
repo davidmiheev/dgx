@@ -57,8 +57,8 @@ Why:
 
 ## Later
 
-- **Full B:** `--nodes-at` and `--segment`, with `clap`, in Phase 5's CLI and
-  config file.
+- **Full B:** `--nodes-at` and `--segment`, in step 5.3 (the flags are on
+  `clap` since step 5.1).
 - **C:** a settings screen for a more advanced interface, where the node
   count, the spacing, the nodes and the segment can be changed while the app
   runs, like the expression editor (`i`).

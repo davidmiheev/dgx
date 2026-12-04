@@ -20,6 +20,7 @@ export = ["dgx-render/export"]
 window = ["dep:softbuffer", "dep:winit"]
 
 [dependencies]
+clap.workspace = true
 dgx-expr.workspace = true
 dgx-math.workspace = true
 dgx-plot.workspace = true

@@ -43,6 +43,8 @@
 #      dumps exactly what `--keys "Control_L 1 9 n n n n"` does, and the
 #      window started with them shows it; `Ctrl` twice and `1` keep the node
 #      count and reset the spacing, as `--2d --variant 1 --nodes 10` dumps;
+#      `--set u=...` dumps what the editor gives for the same text, and the
+#      window started with it shows it;
 #  17. without a display it exits with status 1 and says why;
 #  18. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
@@ -219,6 +221,12 @@ printf 'type )\nkey Return\n' > "$tmp/edit-fix.txt"
 dump "$tmp/edit-fixed.png" "${mouse[@]}" --script "$tmp/edit.txt" --script "$tmp/edit-fix.txt"
 distinct editor "$tmp/distance.png" "$tmp/edit-error.png"
 distinct "editor fixed" "$tmp/edit-error.png" "$tmp/edit-fixed.png"
+# --set gives the expression the editor does, before the keys.
+dump "$tmp/set.png" "${mouse[@]}" --set "u=sin(x)*cos(y)"
+same "set flag as the editor" "$tmp/edit-fixed.png" "$tmp/set.png"
+set_flags=(--size 640x480 --variant 1 --set "u=sin(x)*cos(y)")
+dump "$tmp/set-small.png" "${set_flags[@]}"
+distinct "set flag" "$tmp/v1-small.png" "$tmp/set-small.png"
 # 2D mode, where the editor leaves off: nine zooms out take the grid to its
 # next level, a step a frame in the window, one an event in the dump (the
 # same level either way); `Tab` above picked the second equation.
@@ -362,6 +370,12 @@ start "${flags[@]}"
 shows flags "$tmp/flags.png"
 key Control_L Control_L 1
 shows "flags after Ctrl" "$tmp/flags-ctrl.png"
+key q
+wait "$pid"
+pid=
+
+start "${set_flags[@]}"
+shows "set flag" "$tmp/set-small.png"
 key q
 wait "$pid"
 pid=

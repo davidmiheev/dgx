@@ -20,6 +20,9 @@ dgx-math = { path = "crates/dgx-math" }
 dgx-plot = { path = "crates/dgx-plot" }
 dgx-render = { path = "crates/dgx-render" }
 glam = "0.34"
+# dgraphx's flags (dgx-app). Colour in messages is left out, to keep the
+# dependencies few.
+clap = { version = "4.5", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 # Test only. The resolver picks a release that builds on rust-version (1.85).
 proptest = { version = "1", default-features = false, features = ["std"] }
 # Benchmarks only; without plots or rayon to keep the dev build small.

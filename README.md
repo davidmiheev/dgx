@@ -22,8 +22,9 @@ window. Flags can start it in 2D mode with a node count and spacing. Every
 frame of the C version's scene script matches its images pixel for pixel, and
 frames are faster than C's ([below](#build)). The C version,
 [DGraphX](https://github.com/davidmiheev/DGraphX), is retired; the golden data
-is frozen at its last commit (`tests/golden/SOURCE`). New features (Phase 5)
-come next.
+is frozen at its last commit (`tests/golden/SOURCE`). Phase 5, new
+features, has begun: the flags are on `clap`, and `--set` gives an expression
+at start-up ([`docs/STEPS.md`](docs/STEPS.md), step 5.1).
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -75,6 +76,8 @@ cargo run -p dgx-app -- --dump frame.png --variant 1 --keys "x Right Right L"   
 cargo run -p dgx-app -- --dump frame.png --variant 1 --script scene.txt          # after a scene script
 cargo run -p dgx-app -- --dump frame.png --variant 4 --data tests/golden/data.txt # a polyhedron
 cargo run --release -p dgx-app -- --2d --variant 2 --nodes 20 --spacing chebyshev  # 2D, a spline on 20 Chebyshev nodes
+cargo run --release -p dgx-app -- --variant 1 --set "u=sin(x)*cos(y)"  # another surface
+cargo run -p dgx-app -- --help                                              # every flag
 cargo test --workspace
 ```
 
@@ -131,7 +134,9 @@ screen shows (`u(x, y)` for the surface, `f(x)` in 2D). While it is open, keys t
 (`f`, `u`, `v`, `w`, `cx`, `cy`, `cz`, `px`, `py`, `pz`) and `iters`, the solvers' sweep cap.
 `Enter` applies the text; if it does not compile, the field stays open with the error marked,
 and the plot keeps the previous expression. `Esc` closes the field and changes nothing. The C
-version asks in the terminal instead.
+version asks in the terminal instead. `--set <name>=<text>` does the same before the first
+frame, for any of those names: `--set "u=sin(x)*cos(y)" --set iters=200`. Text the editor
+would refuse is refused there too, with exit status 2.
 
 ## 2D mode
 
