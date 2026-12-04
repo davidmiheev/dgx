@@ -14,11 +14,15 @@ machines.
 
 ## Status
 
-Phase 4. The window opens on the title screen, shows every variant of both
-modes, 2D ([below](#2d-mode)) and 3D, takes the C version's keys and mouse
-([below](#keys)) and edits the expressions in the window. Flags can start it
-in 2D mode with a node count and spacing. A parity review comes next
-([`docs/STEPS.md`](docs/STEPS.md)).
+At parity with the C version (Phases 0 to 4 of
+[`docs/STEPS.md`](docs/STEPS.md)). The window opens on the title screen, shows
+every variant of both modes, 2D ([below](#2d-mode)) and 3D, takes the C
+version's keys and mouse ([below](#keys)) and edits the expressions in the
+window. Flags can start it in 2D mode with a node count and spacing. Every
+frame of the C version's scene script matches its images pixel for pixel, and
+frames are faster than C's ([below](#build)). The C version,
+[DGraphX](https://github.com/davidmiheev/DGraphX), is retired at its tag
+`c-final`, where the golden data is frozen. New features (Phase 5) come next.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -54,8 +58,9 @@ in 2D mode with a node count and spacing. A parity review comes next
 
 Only `dgx-app` depends on windowing crates; everything else runs
 headless, so it can be tested in CI. [`tests/golden/`](tests/golden) holds
-reference data produced by the C version's headless dump; regenerate it with
-`scripts/sync-goldens.sh <path-to-DGraphX>`.
+reference data produced by the C version's headless dump, frozen at its tag
+`c-final`; `scripts/sync-goldens.sh <path-to-DGraphX>` on that commit brings
+back the images, which are not committed.
 
 ## Build
 
@@ -86,6 +91,16 @@ lines `DGRAPHX_TRACE=1` makes the window print to stderr, one per frame:
 
 ```sh
 xvfb-run -a -s "-screen 0 1280x1024x24" scripts/window-smoke.sh target/debug/dgraphx
+```
+
+`scripts/bench.sh` times a frame of every variant at 800x700, full and
+coarse, in the C version and here, and prints the medians side by side. It
+needs a DGraphX checkout (its `bench-scenes.txt`), what that builds with, and
+`xvfb-run`. On 4 cores a full frame of 3D variant 1 takes about 21 ms here
+and 40 ms in C ([`docs/STEPS.md`](docs/STEPS.md), step 4.8).
+
+```sh
+scripts/bench.sh ../DGraphX
 ```
 
 ## Keys

@@ -23,6 +23,7 @@ pub type Vec3 = [f64; 3];
 /// `INT_MIN` for NaN or out-of-range values. The C rasterizer relies on this
 /// for geometry far off screen (for example a bounding box ending past
 /// `INT_MAX` is empty), so the port reproduces it on every platform.
+#[inline]
 pub fn int(v: f64) -> i32 {
     if (-2_147_483_648.0..2_147_483_648.0).contains(&v) {
         v as i32
@@ -32,6 +33,7 @@ pub fn int(v: f64) -> i32 {
 }
 
 /// `inner`: the dot product, summed from 0 in index order.
+#[inline]
 pub fn dot(a: Vec3, b: Vec3) -> f64 {
     let mut sum = 0.0;
     for i in 0..3 {
@@ -41,6 +43,7 @@ pub fn dot(a: Vec3, b: Vec3) -> f64 {
 }
 
 /// `normalize`: `a / |a|`, or `a` unchanged if `|a| < 1e-12`.
+#[inline]
 pub fn normalize(a: Vec3) -> Vec3 {
     let len = dot(a, a).sqrt();
     if len < 1e-12 {
@@ -50,6 +53,7 @@ pub fn normalize(a: Vec3) -> Vec3 {
 }
 
 /// `cross`: C's cross product is negated, `b × a`.
+#[inline]
 pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [
         -(a[1] * b[2] - a[2] * b[1]),
@@ -71,6 +75,7 @@ pub fn reflect(a: Vec3, n: Vec3) -> (Vec3, Vec3) {
 }
 
 /// `MxV`: `m v`, each row summed left to right.
+#[inline]
 pub fn mul_vec(m: &Mat3, v: Vec3) -> Vec3 {
     m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
 }

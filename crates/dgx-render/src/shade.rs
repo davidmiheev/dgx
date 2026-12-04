@@ -16,11 +16,13 @@ const DIFFUSE: i32 = 64;
 const SPECULAR: i32 = 32;
 
 /// Palette level of `t` in [-1, 1] among `n` levels (`shadeIdx` in C).
+#[inline]
 fn level(t: f32, n: i32) -> usize {
     c_int((f64::from(t) / 2.0 + 0.5) * f64::from(n)).clamp(0, n - 1) as usize
 }
 
 /// Colour of a pixel from its interpolated attributes.
+#[inline]
 pub fn shade(shader: Shader, attrs: &[f32], shading: &Shading) -> Rgb {
     match shader {
         Shader::Phong => phong(attrs, shading),
@@ -29,6 +31,7 @@ pub fn shade(shader: Shader, attrs: &[f32], shading: &Shading) -> Rgb {
 }
 
 /// Normal and view vector -> diffuse `n·l` and specular `r·v` -> palette.
+#[inline]
 fn phong(a: &[f32], shading: &Shading) -> Rgb {
     let [lx, ly, lz] = shading.light;
     let (mut nx, mut ny, mut nz, mut vx, mut vy, mut vz) = (a[0], a[1], a[2], a[3], a[4], a[5]);
@@ -51,6 +54,7 @@ fn phong(a: &[f32], shading: &Shading) -> Rgb {
 
 /// Height -> colour ramp. C indexes without clamping, which is only defined
 /// for finite heights below about 1e11; the port clamps.
+#[inline]
 fn height(h: f32, shading: &Shading) -> Rgb {
     let i = c_int((0.5 + f64::from(h).atan() / C_PI) * f64::from(DIFFUSE)).clamp(0, DIFFUSE - 1);
     shading.palette[i as usize * SPECULAR as usize]

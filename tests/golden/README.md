@@ -16,17 +16,22 @@ tests/golden/
 
 ## Updating
 
+The set is frozen: the C version is retired at its tag `c-final`, the commit
+in `SOURCE` (step 4.9 in `docs/STEPS.md`). To get the images and rasterizer
+dumps, which are not committed, check that commit out and run the script:
+
 ```sh
+git -C ../DGraphX checkout c-final
 scripts/sync-goldens.sh ../DGraphX
 ```
 
-builds the DGraphX checkout, runs the dump under Xvfb, replaces `numeric/`,
+It builds the DGraphX checkout, runs the dump under Xvfb, replaces `numeric/`,
 `images/`, `fb/`, `scenes.txt` and `data.txt`, and writes the commit to
-`SOURCE`. It refuses a
-checkout with uncommitted changes unless given `--allow-dirty`, and then
-`SOURCE` ends in `-dirty`; never commit such a set. Needs `make`, a C
-compiler, the X11 headers and `xvfb-run` (Debian/Ubuntu: `build-essential
-libx11-dev xvfb xfonts-base`).
+`SOURCE`; at `c-final` only the uncommitted files change. It refuses any
+other commit unless given `--new-source`, and a checkout with uncommitted
+changes unless given `--allow-dirty`, and then `SOURCE` ends in `-dirty`;
+never commit such a set. Needs `make`, a C compiler, the X11 headers and
+`xvfb-run` (Debian/Ubuntu: `build-essential libx11-dev xvfb xfonts-base`).
 
 Never edit goldens by hand. Regenerate them and commit `SOURCE` with them.
 

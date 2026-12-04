@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Regenerate tests/golden from a DGraphX checkout.
 #
-#   scripts/sync-goldens.sh <path-to-DGraphX> [--allow-dirty]
+#   scripts/sync-goldens.sh <path-to-DGraphX> [--allow-dirty] [--new-source]
+#
+# The set is frozen at DGraphX's tag c-final, the commit in tests/golden/SOURCE
+# (step 4.9): check that commit out to get the images and rasterizer dumps,
+# which are not committed. Another commit is refused unless given --new-source.
 #
 # Builds DGraphX, runs its headless dump (DGRAPHX_DUMP) under Xvfb, replaces
 # tests/golden/{numeric,images,fb,scenes.txt}, copies the data.txt the dump
@@ -13,16 +17,20 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <path-to-DGraphX> [--allow-dirty]" >&2
+  echo "usage: $0 <path-to-DGraphX> [--allow-dirty] [--new-source]" >&2
   exit 2
 }
 
-[[ $# -ge 1 && $# -le 2 ]] || usage
+[[ $# -ge 1 && $# -le 3 ]] || usage
 allow_dirty=0
-if [[ $# -eq 2 ]]; then
-  [[ $2 == --allow-dirty ]] || usage
-  allow_dirty=1
-fi
+new_source=0
+for flag in "${@:2}"; do
+  case $flag in
+    --allow-dirty) allow_dirty=1 ;;
+    --new-source) new_source=1 ;;
+    *) usage ;;
+  esac
+done
 
 src=$(cd "$1" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,6 +46,12 @@ if ! git -C "$src" diff --quiet HEAD --; then
     exit 1
   fi
   commit="$commit-dirty"
+fi
+pinned=$(cat "$dest/SOURCE" 2>/dev/null || true)
+if [[ $commit != "$pinned" && $new_source -eq 0 ]]; then
+  echo "error: tests/golden is frozen at DGraphX ${pinned:-?} (c-final), not $commit;" >&2
+  echo "  check it out (git -C $src checkout c-final), or pass --new-source to replace the set" >&2
+  exit 1
 fi
 
 make -C "$src" >/dev/null
