@@ -16,18 +16,18 @@ tests/golden/
 
 ## Updating
 
-The set is frozen: the C version is retired at its tag `c-final`, the commit
-in `SOURCE` (step 4.9 in `docs/STEPS.md`). To get the images and rasterizer
-dumps, which are not committed, check that commit out and run the script:
+The set is frozen: the C version is retired, and `SOURCE` names its last
+commit (step 4.9 in `docs/STEPS.md`). To get the images and rasterizer dumps,
+which are not committed, check that commit out and run the script:
 
 ```sh
-git -C ../DGraphX checkout c-final
+git -C ../DGraphX checkout "$(cat tests/golden/SOURCE)"
 scripts/sync-goldens.sh ../DGraphX
 ```
 
 It builds the DGraphX checkout, runs the dump under Xvfb, replaces `numeric/`,
 `images/`, `fb/`, `scenes.txt` and `data.txt`, and writes the commit to
-`SOURCE`; at `c-final` only the uncommitted files change. It refuses any
+`SOURCE`; at that commit only the uncommitted files change. It refuses any
 other commit unless given `--new-source`, and a checkout with uncommitted
 changes unless given `--allow-dirty`, and then `SOURCE` ends in `-dirty`;
 never commit such a set. Needs `make`, a C compiler, the X11 headers and

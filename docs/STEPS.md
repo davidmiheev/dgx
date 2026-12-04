@@ -19,7 +19,7 @@ in this separate repository instead, so the plan's layout changes like this:
 |---|---|
 | `c/` built and run in CI | DGraphX stays the C reference, with its own CI. |
 | Goldens produced inside the workspace | DGraphX's headless dump produces them; `scripts/sync-goldens.sh` builds a DGraphX checkout, runs the dump and copies the set into `tests/golden/`, and `tests/golden/SOURCE` records the commit. Numeric goldens are committed, images are regenerated. |
-| At parity: tag `c-final`, delete `c/` | At parity: tag `c-final` in DGraphX and point its README here. |
+| At parity: tag `c-final`, delete `c/` | At parity: point DGraphX's README here; `tests/golden/SOURCE` pins its last commit (no tag). |
 | Top-level `benches/` | Benchmarks live in each crate's `benches/` (a virtual workspace has no package of its own). |
 | Crates `dgraphx-math`, `dgraphx-expr`, ... | Crates `dgx-math`, `dgx-expr`, ...; the binary is still `dgraphx`. |
 
@@ -493,13 +493,14 @@ out the exact arithmetic.
   Xvfb), dgx draws a full frame of variant 1 in 26 ms (39 fps) and of variant
   3 in 20 ms (50 fps): the target is met.
 - [x] **4.9 Retire C (DGraphX).** Tag `c-final`, point the README here, freeze
-  the last golden set. `c-final` is DGraphX dc6b05c, whose README and
-  AGENTS.md say the program continues here and whose plan has the whole
-  checklist ticked. `tests/golden/SOURCE` pins it (only `SOURCE` changed: the
-  numeric goldens are the same). `scripts/sync-goldens.sh` refuses any other
-  commit unless given `--new-source`, so running it on a checkout of
-  `c-final` brings back the images and rasterizer dumps, which are not
-  committed, and changes nothing else.
+  the last golden set. Done without the tag: the last C commit is DGraphX
+  92f5e6b, whose README and AGENTS.md say the program continues here and
+  whose plan has the whole checklist ticked, and `tests/golden/SOURCE` pins it
+  by hash (only `SOURCE` changed: the numeric goldens are the same).
+  `scripts/sync-goldens.sh` refuses any other commit unless given
+  `--new-source`, so running it on a checkout of that commit brings back the
+  images and rasterizer dumps, which are not committed, and changes nothing
+  else.
 
 *Exit:* the whole checklist passes. Met at 4.8.
 

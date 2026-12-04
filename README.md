@@ -21,8 +21,9 @@ version's keys and mouse ([below](#keys)) and edits the expressions in the
 window. Flags can start it in 2D mode with a node count and spacing. Every
 frame of the C version's scene script matches its images pixel for pixel, and
 frames are faster than C's ([below](#build)). The C version,
-[DGraphX](https://github.com/davidmiheev/DGraphX), is retired at its tag
-`c-final`, where the golden data is frozen. New features (Phase 5) come next.
+[DGraphX](https://github.com/davidmiheev/DGraphX), is retired; the golden data
+is frozen at its last commit (`tests/golden/SOURCE`). New features (Phase 5)
+come next.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -58,9 +59,10 @@ frames are faster than C's ([below](#build)). The C version,
 
 Only `dgx-app` depends on windowing crates; everything else runs
 headless, so it can be tested in CI. [`tests/golden/`](tests/golden) holds
-reference data produced by the C version's headless dump, frozen at its tag
-`c-final`; `scripts/sync-goldens.sh <path-to-DGraphX>` on that commit brings
-back the images, which are not committed.
+reference data produced by the C version's headless dump, frozen at the
+DGraphX commit in `tests/golden/SOURCE`; `scripts/sync-goldens.sh
+<path-to-DGraphX>` on that commit brings back the images, which are not
+committed.
 
 ## Build
 

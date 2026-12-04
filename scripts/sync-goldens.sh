@@ -3,7 +3,7 @@
 #
 #   scripts/sync-goldens.sh <path-to-DGraphX> [--allow-dirty] [--new-source]
 #
-# The set is frozen at DGraphX's tag c-final, the commit in tests/golden/SOURCE
+# The set is frozen at DGraphX's last commit, the one in tests/golden/SOURCE
 # (step 4.9): check that commit out to get the images and rasterizer dumps,
 # which are not committed. Another commit is refused unless given --new-source.
 #
@@ -49,8 +49,8 @@ if ! git -C "$src" diff --quiet HEAD --; then
 fi
 pinned=$(cat "$dest/SOURCE" 2>/dev/null || true)
 if [[ $commit != "$pinned" && $new_source -eq 0 ]]; then
-  echo "error: tests/golden is frozen at DGraphX ${pinned:-?} (c-final), not $commit;" >&2
-  echo "  check it out (git -C $src checkout c-final), or pass --new-source to replace the set" >&2
+  echo "error: tests/golden is frozen at DGraphX ${pinned:-?}, not $commit;" >&2
+  echo "  check it out (git -C $src checkout ${pinned:-<commit>}), or pass --new-source to replace the set" >&2
   exit 1
 fi
 
