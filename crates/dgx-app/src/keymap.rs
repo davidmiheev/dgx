@@ -19,8 +19,9 @@
 //! The rest is as in C: letters work in either case except `L`/`l`; `Ctrl`
 //! switches 2D/3D when pressed, on its own or with another key. One key is
 //! new: `t` switches left-drags in 3D between turntable and C's trackball
-//! (decision 0003). `i` opens the expression [`editor`] in the window, where
-//! C asked in the terminal; while it is open, every key goes to it.
+//! (decision 0003), and `e` saves the frame on screen ([`crate::export`]).
+//! `i` opens the expression [`editor`] in the window, where C asked in the
+//! terminal; while it is open, every key goes to it.
 
 use crate::editor;
 use crate::state::{AppState, ArrowTarget, Command, Flag, Mode, Spacing};
@@ -123,6 +124,8 @@ pub fn command(state: &AppState, key: Key) -> Option<Command> {
     Some(match key {
         Key::Char('q' | 'Q') => Command::Quit,
         Key::Char('i' | 'I') => Command::OpenEditor,
+        // Not in C: saving the frame is new (step 5.4).
+        Key::Char('e' | 'E') => Command::SaveFrame,
         Key::Char(digit @ '0'..='7') => Command::SelectVariant(digit as u8 - b'0'),
         Key::F(n @ 1..=7) => Command::SelectVariant(n),
         Key::Control => Command::ToggleMode,
@@ -281,6 +284,8 @@ mod tests {
             (Key::Char('g'), Command::Toggle(Flag::Grid)),
             (Key::Char('r'), Command::Toggle(Flag::Refine)),
             (Key::Char('I'), Command::OpenEditor),
+            (Key::Char('e'), Command::SaveFrame),
+            (Key::Char('E'), Command::SaveFrame),
         ];
         for (key, expected) in table {
             assert_eq!(command(&state, key), Some(expected), "{key:?}");
@@ -455,5 +460,18 @@ mod tests {
         assert_eq!(state.camera.camera_pos(), 30.0 - 1.5);
         let command = command(&state, Key::Char('q')).unwrap();
         assert_eq!(state::update(&mut state, command), Redraw::Quit);
+    }
+
+    #[test]
+    fn e_asks_the_window_to_save_and_changes_nothing() {
+        for mode in [Mode::ThreeD, Mode::TwoD] {
+            for variant in ["0", "1"] {
+                let mut state = in_variant(mode, variant);
+                let before = state.clone();
+                let command = command(&state, Key::Char('e')).unwrap();
+                assert_eq!(state::update(&mut state, command), Redraw::Save);
+                assert_eq!(state, before, "{mode:?} {variant}");
+            }
+        }
     }
 }

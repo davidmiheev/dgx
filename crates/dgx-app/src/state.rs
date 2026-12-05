@@ -256,6 +256,9 @@ impl Default for AppState {
 pub enum Command {
     /// Quit the application.
     Quit,
+    /// Save the frame on screen to a file (`e`). It changes nothing here:
+    /// the window saves it, on [`Redraw::Save`] ([`crate::export`]).
+    SaveFrame,
     /// Show variant `n` of the current mode; out-of-range values are ignored.
     /// Variants 4 to 7 read the polyhedron's file or solve again (`key_11`
     /// in C).
@@ -372,6 +375,8 @@ pub enum Redraw {
     Geometry,
     /// The user asked to quit.
     Quit,
+    /// The user asked to save the frame on screen.
+    Save,
 }
 
 /// Where the plot puts the camera: screen distance and eye-to-screen
@@ -511,6 +516,7 @@ pub fn prepare(state: &mut AppState) -> Redraw {
 fn apply(state: &mut AppState, command: Command) -> Redraw {
     match command {
         Command::Quit => Redraw::Quit,
+        Command::SaveFrame => Redraw::Save,
         Command::SelectVariant(n) if n <= state.mode.max_variant() => {
             state.variant = n;
             state.notice = None;

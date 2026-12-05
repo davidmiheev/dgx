@@ -576,10 +576,22 @@ goldens stay frozen.
   `--segment -5,5` against no segment; the smoke script checks `--nodes-at`
   with keys against `--nodes 5`, and a segment with nodes given by hand in
   the window against the dump.
-- [ ] **5.4 PNG export from the window.** `--dump` already writes PNG and
+- [x] **5.4 PNG export from the window.** `--dump` already writes PNG and
   PPM. A key saves the frame on screen, at the display's scale, to a new
   numbered file in the working directory, and the window says where.
   *Exit:* the file equals `--dump` of the same state, in the smoke script.
+  Done: `e` (free in both modes; C has no such key) renders a full frame of
+  the state at the window's physical size and scale factor, and writes it to
+  `dgraphx-NNNN.png` in the working directory, the number after the highest
+  there, opened as a new file so none is overwritten (`dgx_app::export`;
+  PPM without the `export` feature). A bar at the bottom, drawn as the title
+  screen's notices are, says `saved <path>` in green, or why not in red, and
+  so does stderr; the next key, button or wheel click takes it away, and it
+  is never in a saved frame. In `--keys` and scripts, `e` does nothing, as
+  `q` does (`Redraw::Save`). The smoke script starts the windows that save
+  in a directory of its own, and checks the file against `--dump` at scale
+  1 and 2, the bar in the window, a second save without the bar, and a key
+  taking it away. No new dependency.
 - [ ] **5.5 SVG and PDF export.** A decision record first: 2D frames are
   lines, circles and text and map to vectors directly; 3D frames are
   depth-buffered triangles, which vectors can only approximate (sorted

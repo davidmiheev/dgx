@@ -50,14 +50,22 @@
 #      nodes given by hand, `--nodes-at 0` and `n n`, dump the five evenly
 #      spaced nodes, and the window started on another segment shows what
 #      `--segment` dumps;
-#  17. without a display it exits with status 1 and says why;
-#  18. so it does without libxkbcommon-x11 (winit panics; the app reports it).
+#  17. `e` saves the frame to the next numbered file in the window's working
+#      directory, exactly the dump, and says so on stderr and in a bar at the
+#      bottom; the next `e` takes the bar away before saving the next file,
+#      again exactly the dump; any key takes the bar away; at scale factor 2,
+#      the file has the window's 800x700 pixels, as `--dump --scale 2`;
+#  18. without a display it exits with status 1 and says why;
+#  19. so it does without libxkbcommon-x11 (winit panics; the app reports it).
 # Needs xdotool and ImageMagick (import, compare), and libxkbcommon-x11 for
 # winit. Keys and the mouse go through XTEST (keys to the focused window):
 # winit ignores the synthetic events of `xdotool key --window`.
 set -uo pipefail
-bin=${1:-target/debug/dgraphx}
+bin=$(realpath "${1:-target/debug/dgraphx}") || exit 1
 tmp=$(mktemp -d)
+# Where the windows that save frames run (physical, as getcwd gives it).
+shots="$(cd "$tmp" && pwd -P)/shots"
+mkdir "$shots"
 # A config directory of the script's own, empty but for one check.
 export XDG_CONFIG_HOME="$tmp/config"
 config="$XDG_CONFIG_HOME/dgraphx/config.toml"
@@ -87,6 +95,15 @@ start() {
     exit 1
 }
 
+# start_in <dir> <args...>: start, in <dir> as the working directory.
+start_in() {
+    local dir=$1
+    shift
+    pushd "$dir" > /dev/null || exit 1
+    start "$@"
+    popd > /dev/null || exit 1
+}
+
 # shows <name> <expected.png> [<x0,y0 x1,y1>]: wait up to 20 s for the window
 # to show exactly the expected image (debug builds render slowly), but for
 # the rectangle given, if any, blacked out in both.
@@ -105,6 +122,37 @@ shows() {
     done
     fail "$name: window differs from the dump ($diff pixels)"
     cp "$tmp/shot.png" "window-smoke-$name.png"
+}
+
+# saved <name> <file> <expected.png>: wait up to 20 s for the window to say on
+# stderr that it saved <file>, then compare the file with the dump.
+saved() {
+    local name=$1 file=$2 expected=$3
+    for _ in $(seq 1 40); do
+        grep -qF "dgraphx: saved $file" "$tmp/log" && break
+        sleep 0.5
+    done
+    if grep -qF "dgraphx: saved $file" "$tmp/log"; then
+        same "$name" "$expected" "$file"
+    else
+        fail "$name: no \"saved $file\" on stderr"
+        sed 's/^/  /' "$tmp/log"
+    fi
+}
+
+# bar <name> <expected.png> <x0,y0 x1,y1>: wait up to 20 s for the window to
+# show the expected image but in the rectangle, the bar, where it differs.
+bar() {
+    local name=$1 expected=$2 mask=$3
+    for _ in $(seq 1 40); do
+        if import -window "$wid" "$tmp/shot.png" 2> /dev/null &&
+            ! compare -metric AE "$tmp/shot.png" "$expected" null: > /dev/null 2>&1; then
+            shows "$name" "$expected" "$mask"
+            return
+        fi
+        sleep 0.5
+    done
+    fail "$name: no bar"
 }
 
 # key <keysym>...: press keys in the window, one at a time.
@@ -369,10 +417,12 @@ else
 fi
 pid=
 
-WINIT_X11_SCALE_FACTOR=2 start --size 400x350
+WINIT_X11_SCALE_FACTOR=2 start_in "$shots" --size 400x350
 shows title-scale-2 "$tmp/title-hidpi.png"
 key 1
 shows scale-2 "$tmp/v1-hidpi.png"
+key e
+saved "e at scale 2" "$shots/dgraphx-0001.png" "$tmp/v1-hidpi.png"
 drag 1 200 200 120 -48
 shows drag-scale-2 "$tmp/turn-hidpi.png"
 key Control_L 1 x Return
@@ -412,6 +462,23 @@ key q
 wait "$pid"
 pid=
 rm "$config"
+
+# Saving frames, after the one at scale 2 above: the bar is one line, 21
+# pixels high.
+save_flags=(--size 640x480 --variant 1 --keys "Right Right")
+dump "$tmp/save.png" "${save_flags[@]}"
+start_in "$shots" "${save_flags[@]}"
+shows "before saving" "$tmp/save.png"
+key e
+saved "e saves the frame" "$shots/dgraphx-0002.png" "$tmp/save.png"
+bar "the bar says where" "$tmp/save.png" "0,459 639,479"
+key e
+saved "the bar is not saved" "$shots/dgraphx-0003.png" "$tmp/save.png"
+key k
+shows "a key takes the bar away" "$tmp/save.png"
+key q
+wait "$pid"
+pid=
 
 env -u DISPLAY -u WAYLAND_DISPLAY "$bin" --variant 1 > "$tmp/log" 2>&1
 status=$?

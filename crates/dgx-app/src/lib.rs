@@ -5,13 +5,15 @@
 //! [`state::Command`]s ([`keymap`] for keys, [`mouse`] for the mouse), calls
 //! [`state::update`] and presents what a [`Renderer`] draws: the plot, the
 //! [`title`] screens, and the expression [`editor`] over them. [`script`] plays
-//! the C version's scene scripts through the same maps. [`options`] and
+//! the C version's scene scripts through the same maps, and [`export`] saves
+//! the frame on screen to a file. [`options`] and
 //! [`config`] check the start options `dgraphx` takes from its flags and its
 //! config file. Library crates never depend on windowing crates; only this
 //! one does.
 
 pub mod config;
 pub mod editor;
+pub mod export;
 pub mod keymap;
 pub mod mouse;
 pub mod options;

@@ -15,6 +15,12 @@
 //! view once per batch, as in C. Between frames the loop sleeps until an event
 //! arrives, or until a frame is due.
 //!
+//! `e` saves a full frame of the state, at the window's size and scale
+//! factor, to the next numbered file in the working directory
+//! ([`export`]), and says where in a bar across the bottom of the window, and
+//! on stderr. The bar is not part of the frame saved; the next key press,
+//! button or wheel click takes it away.
+//!
 //! With `DGRAPHX_TRACE` set (not empty), each frame prints a line to stderr:
 //! `frame <start> <coarse|full> <duration>`, in milliseconds from the start.
 
@@ -24,7 +30,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use dgx_plot::Quality;
-use dgx_render::Canvas;
+use dgx_render::palette::named::{LIGHT_GREEN, RED};
+use dgx_render::{Canvas, Rgb};
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -34,10 +41,12 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::Renderer;
+use crate::export;
 use crate::keymap;
 use crate::mouse::{Button, Mouse};
 use crate::pacing::{Next, Pacer};
 use crate::state::{self, AppState, Command, Redraw};
+use crate::title;
 
 /// Window title (`WND_TITLE` in C).
 pub const TITLE: &str = "DGraphX";
@@ -96,6 +105,7 @@ pub fn run(state: AppState, size: (u32, u32)) -> Result<(), Error> {
             .filter(|v| !v.is_empty())
             .map(|_| Instant::now()),
         canvas: None,
+        message: None,
         view: None,
         error: None,
     };
@@ -239,6 +249,9 @@ struct Shell {
     trace: Option<Instant>,
     /// The last frame, at the window's physical size.
     canvas: Option<Canvas>,
+    /// Where `e` saved the frame, or why it could not, in its colour: shown
+    /// until the next input.
+    message: Option<(String, Rgb)>,
     view: Option<View>,
     error: Option<Error>,
 }
@@ -277,31 +290,17 @@ impl Shell {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(false);
         };
-        // The 2D view follows the window (SetSize in C), from Resized; and
-        // here, as X11 may deliver the first redraw before any Resized.
         let scale = view.window.scale_factor();
-        let (lw, lh) = logical(size, scale);
-        if self.state.plane.size() != (lw, lh) {
-            let resize = Command::Resize {
-                width: lw,
-                height: lh,
-            };
-            state::update(&mut self.state, resize);
-        }
-        // What C computes when it draws (the polyhedron's file, a solve),
-        // once for all the commands since the last frame. A new notice goes
-        // to stderr too, as C prints it.
-        let noticed = self.state.notice.is_some();
-        state::prepare(&mut self.state);
-        if let (false, Some(notice)) = (noticed, &self.state.notice) {
-            eprintln!("dgraphx: {notice}");
-        }
+        ready(&mut self.state, size, scale);
         let (width, height) = (size.width as usize, size.height as usize);
         let canvas = match &mut self.canvas {
             Some(c) if (c.width(), c.height()) == (width, height) => c,
             other => other.insert(Canvas::new(width, height)),
         };
         self.renderer.render(&self.state, quality, scale, canvas);
+        if let Some((message, colour)) = &self.message {
+            title::draw_bar(message, *colour, scale, canvas);
+        }
         // softbuffer needs the size explicitly, and X11 can deliver the first
         // redraw before any Resized event: set it every time (free when unchanged).
         view.surface
@@ -317,6 +316,40 @@ impl Shell {
             .present()
             .map_err(|e| Error::new("cannot present the frame", e))?;
         Ok(true)
+    }
+
+    /// Save a full frame of the state, as the window shows it once still,
+    /// to the next numbered file in the working directory, and say where.
+    fn save(&mut self) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let size = view.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let scale = view.window.scale_factor();
+        ready(&mut self.state, size, scale);
+        let mut canvas = Canvas::new(size.width as usize, size.height as usize);
+        self.renderer
+            .render(&self.state, Quality::Full, scale, &mut canvas);
+        let message = match std::env::current_dir() {
+            Ok(dir) => match export::save(&dir, &canvas) {
+                Ok(path) => (format!("saved {}", path.display()), LIGHT_GREEN),
+                Err(err) => (format!("cannot save in {}: {err}", dir.display()), RED),
+            },
+            Err(err) => (format!("cannot save: no working directory: {err}"), RED),
+        };
+        eprintln!("dgraphx: {}", message.0);
+        self.message = Some(message);
+        self.pacer.changed(false, Instant::now());
+    }
+
+    /// Take the message away, if there is one: input came.
+    fn dismiss(&mut self) {
+        if self.message.take().is_some() {
+            self.pacer.changed(false, Instant::now());
+        }
     }
 
     /// Draw the frame the pacer asked for, or a full one if the window
@@ -365,7 +398,26 @@ impl Shell {
             Redraw::Overlay => self.pacer.changed(false, Instant::now()),
             Redraw::Frame | Redraw::Geometry => self.pacer.changed(input, Instant::now()),
             Redraw::Quit => event_loop.exit(),
+            Redraw::Save => self.save(),
         }
+    }
+}
+
+/// Bring `state` up to date for a frame at the window's physical `size` and
+/// scale factor `scale`: the 2D view follows the window (SetSize in C), from
+/// Resized, and here, as X11 may deliver the first redraw before any
+/// Resized; then what C computes when it draws (the polyhedron's file, a
+/// solve), once for all the commands since the last frame. A new notice goes
+/// to stderr too, as C prints it.
+fn ready(state: &mut AppState, size: PhysicalSize<u32>, scale: f64) {
+    let (width, height) = logical(size, scale);
+    if state.plane.size() != (width, height) {
+        state::update(state, Command::Resize { width, height });
+    }
+    let noticed = state.notice.is_some();
+    state::prepare(state);
+    if let (false, Some(notice)) = (noticed, &state.notice) {
+        eprintln!("dgraphx: {notice}");
     }
 }
 
@@ -416,6 +468,7 @@ impl ApplicationHandler for Shell {
             } => {
                 // Any key counts as input, as in C.
                 self.pacer.input(Instant::now());
+                self.dismiss();
                 let keys = if self.state.editor.is_some() {
                     typed_keys(&logical_key, text.as_deref())
                 } else {
@@ -442,6 +495,9 @@ impl ApplicationHandler for Shell {
                     return;
                 };
                 self.pacer.input(Instant::now());
+                if state == ElementState::Pressed {
+                    self.dismiss();
+                }
                 match state {
                     ElementState::Pressed => self.mouse.press(button),
                     ElementState::Released => self.mouse.release(button),
@@ -453,6 +509,7 @@ impl ApplicationHandler for Shell {
             // release. Wheels with them (libinput) give one.
             WindowEvent::MouseWheel { delta, .. } => {
                 self.pacer.input(Instant::now());
+                self.dismiss();
                 self.mouse.scroll(wheel_clicks(delta, self.scale()));
                 // One click at a time: a 2D click zooms about the middle of
                 // the window as the click before left it.
