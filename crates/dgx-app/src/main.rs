@@ -114,7 +114,7 @@ struct Args {
     #[arg(long = "set", value_name = "NAME=TEXT", value_parser = options::parse_set)]
     sets: Vec<(Target, String)>,
     /// Press keys first, by X keysym name: "x Right Right L". Repeatable, in
-    /// order with --script
+    /// order with --script; q and e (quit, save) do nothing there
     #[arg(long, value_name = "KEYS", value_parser = parse_keys)]
     keys: Vec<Steps>,
     /// Play a scene script first (keys, drags, wheel clicks). Repeatable, in
@@ -217,8 +217,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// The start-up state of a window of `size` logical pixels. A `q` among the
-/// keys does nothing. Why the polyhedron is not shown, if it is not, goes to
+/// The start-up state of a window of `size` logical pixels. A `q` or an `e`
+/// among the keys does nothing: the window is not there yet to close, or to
+/// save a frame of. Why the polyhedron is not shown, if it is not, goes to
 /// stderr.
 fn initial_state((width, height): (usize, usize), start: &Start) -> AppState {
     let mut app = AppState::default();
@@ -611,12 +612,22 @@ mod tests {
     fn the_start_state_follows_the_keys() {
         let start = Start {
             variant: 1,
-            steps: ["q", "c", "Control_L", "Control_L", "1", "x", "Right", "L"]
-                .map(|name| Step::Key {
-                    key: Key::from_keysym(name).unwrap(),
-                    count: 1,
-                })
-                .to_vec(),
+            steps: [
+                "q",
+                "c",
+                "Control_L",
+                "Control_L",
+                "1",
+                "x",
+                "e",
+                "Right",
+                "L",
+            ]
+            .map(|name| Step::Key {
+                key: Key::from_keysym(name).unwrap(),
+                count: 1,
+            })
+            .to_vec(),
             ..Start::default()
         };
         let app = initial_state((640, 480), &start);

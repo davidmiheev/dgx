@@ -12,7 +12,7 @@
 //! pixel, but for that line.
 
 use dgx_render::palette::named::{BLACK, LIGHT_GREEN, MAGENTA, RED};
-use dgx_render::{Canvas, text};
+use dgx_render::{Canvas, Rgb, text};
 
 use crate::state::Mode;
 
@@ -97,23 +97,29 @@ pub fn draw(mode: Mode, scale: f64, canvas: &mut Canvas) {
 }
 
 /// Write `notice` in red in a bar across the bottom of a title screen drawn
-/// at scale factor `scale`, as the editor shows its errors, in as many
-/// lines as it takes (why the polyhedron is not shown; C prints it in the
-/// terminal). The editor, when open, goes over it.
+/// at scale factor `scale` ([`draw_bar`]): why the polyhedron is not shown,
+/// which C prints in the terminal. The editor, when open, goes over it.
 pub fn draw_notice(notice: &str, scale: f64, canvas: &mut Canvas) {
+    draw_bar(notice, RED, scale, canvas);
+}
+
+/// Write `message` in `colour` in a bar across the bottom of a frame drawn
+/// at scale factor `scale`, as the editor shows its errors, in as many
+/// lines as it takes.
+pub fn draw_bar(message: &str, colour: Rgb, scale: f64, canvas: &mut Canvas) {
     use crate::editor::{BACKGROUND, LINE, PAD};
     let size = crate::text_scale(scale);
     let s = size as i64;
     let (width, height) = (canvas.width() as i64, canvas.height() as i64);
     let advance = (text::ADVANCE * size) as i64;
     let columns = ((width - 2 * PAD * s) / advance).max(1) as usize;
-    let lines = wrap(notice, columns);
+    let lines = wrap(message, columns);
     let n = lines.len() as i64;
     let top = height - (PAD + n * (LINE + PAD)) * s;
     canvas.fill_rect(0, top, width, height - top, BACKGROUND);
     for (i, line) in (0..).zip(&lines) {
         let baseline = top + (PAD + i * (LINE + PAD) + text::ASCENT as i64) * s;
-        canvas.draw_text(PAD * s, baseline, line, RED, size);
+        canvas.draw_text(PAD * s, baseline, line, colour, size);
     }
 }
 
@@ -240,6 +246,18 @@ mod tests {
             .unwrap()
             / 320;
         assert_eq!(first, 200 - HEIGHT as usize);
+    }
+
+    #[test]
+    fn a_bar_takes_its_colour() {
+        let mut red = Canvas::new(400, 300);
+        let mut green = Canvas::new(400, 300);
+        draw_notice("saved /tmp/dgraphx-0001.png", 1.0, &mut red);
+        draw_bar("saved /tmp/dgraphx-0001.png", LIGHT_GREEN, 1.0, &mut green);
+        let count = |canvas: &Canvas, c| canvas.color().iter().filter(|&&p| p == c).count();
+        assert_eq!(count(&green, LIGHT_GREEN), count(&red, RED));
+        assert_eq!(count(&green, RED), 0);
+        assert!(count(&green, LIGHT_GREEN) > 50);
     }
 
     #[test]

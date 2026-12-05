@@ -23,10 +23,10 @@ frame of the C version's scene script matches its images pixel for pixel, and
 frames are faster than C's ([below](#build)). The C version,
 [DGraphX](https://github.com/davidmiheev/DGraphX), is retired; the golden data
 is frozen at its last commit (`tests/golden/SOURCE`). Phase 5, new
-features, has begun ([`docs/STEPS.md`](docs/STEPS.md), steps 5.1 to 5.3): the
+features, has begun ([`docs/STEPS.md`](docs/STEPS.md), steps 5.1 to 5.4): the
 flags are on `clap`, `--set` gives an expression at start-up, a config file
-([below](#the-config-file)) holds the start options, and 2D mode takes nodes
-given by hand and another segment.
+([below](#the-config-file)) holds the start options, 2D mode takes nodes
+given by hand and another segment, and `e` saves the frame on screen.
 - `dgx-math` is ported and matches the C version: camera, interpolation, the
   boundary value problem and the grid solvers.
 - `dgx-expr` compiles expressions in tinyexpr's grammar into thread-safe
@@ -144,13 +144,14 @@ in 3D whatever the file says
 
 ## Keys
 
-As in the C version, plus `t`, with `i` editing in the window. `--keys` presses keys before
-the first frame, by their X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`, `plus`,
-`x`).
+As in the C version, plus `t` and `e`, with `i` editing in the window. `--keys` presses keys
+before the first frame, by their X keysym names (`Right`, `Return`, `BackSpace`, `Control_L`,
+`plus`, `x`); `q` and `e` do nothing there.
 
 | Key | 3D | 2D |
 |---|---|---|
 | `q` | quit | quit |
+| `e` | save the frame (below) | the same |
 | `0`, `1`-`7`, `F1`-`F7` | title screen, variant | title screen, variant (1-5) |
 | `Ctrl` | switch to 2D | switch to 3D |
 | `←` `→` | rotate about the axis chosen with `x`/`y`/`z`; in light mode (`l`), turn the light | pan |
@@ -171,6 +172,14 @@ and the plot keeps the previous expression. `Esc` closes the field and changes n
 version asks in the terminal instead. `--set <name>=<text>` does the same before the first
 frame, for any of those names: `--set "u=sin(x)*cos(y)" --set iters=200`. Text the editor
 would refuse is refused there too, with exit status 2.
+
+`e` saves the frame on screen to `dgraphx-0001.png`, then `dgraphx-0002.png` and so on, in the
+working directory: the number after the highest there, so no file is overwritten. The file has
+the window's pixels, at the display's scale factor, and is what `--dump` writes for the same
+state and size (`--scale` for the scale factor), drawn in full even while frames are coarse. A
+bar at the bottom of the window says where it went, and so does stderr; the next key, button
+or wheel click takes the bar away, and it is not saved. Without the `export` feature, the files
+are PPM.
 
 ## 2D mode
 
