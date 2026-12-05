@@ -15,10 +15,12 @@ use std::path::{Path, PathBuf};
 
 use dgx_expr::{Exprs, Slot};
 use dgx_math::camera::KEY_STEP_DEG;
+use dgx_math::interp::{self, NodeMode};
 use dgx_math::solvers::DEFAULT_MAX_ITER;
 use dgx_math::{Axis, Camera, Plane};
 use dgx_plot::polytope::{self, Face};
 
+use crate::SEGMENT;
 use crate::editor::{self, Edit, Editor, Target};
 use crate::solve::{self, Solve};
 
@@ -84,6 +86,9 @@ pub enum Spacing {
     Uniform,
     /// Chebyshev nodes (`9`).
     Chebyshev,
+    /// Given by hand ([`Command::GiveNodes`], `--nodes-at`; C's node mode 2):
+    /// [`AppState::given`]. `8`, `9` and `Ctrl` leave them.
+    Given,
 }
 
 /// Render toggles, with C's start-up values.
@@ -164,6 +169,14 @@ pub struct AppState {
     pub nodes: usize,
     /// Placement of the 2D interpolation nodes.
     pub spacing: Spacing,
+    /// The nodes given by hand, the segment's ends included, while
+    /// [`Self::spacing`] is [`Spacing::Given`]; empty otherwise.
+    pub given: Vec<f64>,
+    /// The segment of interpolation `[a, b]`, `[-5, 5]` as in C unless given
+    /// ([`Command::SetSegment`], `--segment`). The nodes span it, the graph
+    /// of `f` is drawn over it, `c` and `v` zoom about its middle, and a
+    /// fresh 2D view is centred there.
+    pub segment: (f64, f64),
     /// `Tab` cycles 1, 2, 3 (`key_10`): the solver coefficient 1, 0.1, 0.01
     /// in 3D, the equation of 2D variant 5.
     pub coefficient: u8,
@@ -218,6 +231,8 @@ impl Default for AppState {
             plane_grid: false,
             nodes: NODES,
             spacing: Spacing::default(),
+            given: Vec::new(),
+            segment: SEGMENT,
             coefficient: 1,
             ngrid: NGRID_RANGE.0,
             flags: Flags::default(),
@@ -311,10 +326,26 @@ pub enum Command {
     },
     /// Show or hide the 2D grid lines.
     SetPlaneGrid(bool),
-    /// Add (+1) or remove (-1) an interpolation node.
+    /// Add (+1) or remove (-1) an interpolation node: placed again, or, for
+    /// nodes given by hand, [`interp::insert`] and [`interp::remove`].
     Nodes(i8),
-    /// Choose where the interpolation nodes go.
+    /// Place the interpolation nodes evenly or at Chebyshev points, as many
+    /// as there are. [`Spacing::Given`] does nothing: see
+    /// [`Command::GiveNodes`].
     SetSpacing(Spacing),
+    /// Interpolate on the segment's ends and these nodes between them,
+    /// increasing, inside the segment, at most [`NODE_RANGE`]'s top less two
+    /// (`--nodes-at`; C's node mode 2). Others are ignored.
+    GiveNodes(Vec<f64>),
+    /// Interpolate on `[a, b]` (`--segment`; `a < b`, both finite, else
+    /// ignored), with a fresh 2D view centred on its middle. Nodes given by
+    /// hand give way to as many evenly spaced.
+    SetSegment {
+        /// The left end.
+        a: f64,
+        /// The right end.
+        b: f64,
+    },
     /// Next coefficient (`Tab`).
     CycleCoefficient,
     /// Grow (+1) or shrink (-1) the solver grid.
@@ -382,6 +413,22 @@ fn place(state: &mut AppState) {
     if let Some((pos, focus)) = placement(state) {
         state.camera.set_position(pos, focus);
     }
+}
+
+/// The middle of the segment `(a, b)`, as C computes it for zooms.
+fn middle((a, b): (f64, f64)) -> f64 {
+    (b + a) / 2.0
+}
+
+/// The 2D interpolation nodes, in increasing order.
+pub fn nodes(state: &AppState) -> Vec<f64> {
+    let (a, b) = state.segment;
+    let mode = match state.spacing {
+        Spacing::Uniform => NodeMode::Uniform,
+        Spacing::Chebyshev => NodeMode::Chebyshev,
+        Spacing::Given => return state.given.clone(),
+    };
+    interp::nodes(mode, a, b, state.nodes)
 }
 
 /// `value` moved one step by `dir` within `lo..=hi`; `None` at the ends.
@@ -491,9 +538,10 @@ fn apply(state: &mut AppState, command: Command) -> Redraw {
             state.rotation_axis = Axis::Z;
             state.light_mode = false;
             let (width, height) = state.plane.size();
-            state.plane = Plane::new(width, height);
+            state.plane = Plane::centred(width, height, middle(state.segment));
             state.plane_grid = false;
             state.spacing = Spacing::Uniform;
+            state.given.clear();
             state.flags.axes = false;
             state.flags.plot = true;
             state.flags.lit = state.mode == Mode::ThreeD;
@@ -571,18 +619,55 @@ fn apply(state: &mut AppState, command: Command) -> Redraw {
         }
         Command::Nodes(dir) => match step(state.nodes, dir, NODE_RANGE) {
             Some(n) => {
+                if state.spacing == Spacing::Given {
+                    if dir > 0 {
+                        interp::insert(&mut state.given);
+                    } else {
+                        interp::remove(&mut state.given);
+                    }
+                }
                 state.nodes = n;
                 state.epoch += 1;
                 Redraw::Geometry
             }
             None => Redraw::None,
         },
+        Command::SetSpacing(Spacing::Given) => Redraw::None,
         Command::SetSpacing(spacing) if spacing != state.spacing => {
             state.spacing = spacing;
+            state.given.clear();
             state.epoch += 1;
             Redraw::Geometry
         }
         Command::SetSpacing(_) => Redraw::None,
+        Command::GiveNodes(inner) => {
+            let (a, b) = state.segment;
+            let inside = inner.windows(2).all(|w| w[0] < w[1])
+                && inner.iter().all(|&x| a < x && x < b)
+                && inner.len() + 2 <= NODE_RANGE.1;
+            if !inside {
+                return Redraw::None;
+            }
+            state.given = [a].into_iter().chain(inner).chain([b]).collect();
+            state.nodes = state.given.len();
+            state.spacing = Spacing::Given;
+            state.epoch += 1;
+            Redraw::Geometry
+        }
+        Command::SetSegment { a, b } => {
+            if !(a.is_finite() && b.is_finite() && a < b) {
+                return Redraw::None;
+            }
+            state.segment = (a, b);
+            let (width, height) = state.plane.size();
+            state.plane = Plane::centred(width, height, middle(state.segment));
+            if state.spacing == Spacing::Given {
+                state.spacing = Spacing::Uniform;
+                state.given.clear();
+            }
+            state.epoch += 1;
+            Redraw::Geometry
+        }
         Command::CycleCoefficient => {
             state.coefficient = state.coefficient % 3 + 1;
             state.recompute = true;
@@ -1045,5 +1130,87 @@ mod tests {
             (state.mode, state.variant, &state.notice),
             (Mode::TwoD, 4, &None)
         );
+    }
+
+    #[test]
+    fn nodes_given_by_hand() {
+        let mut state = AppState::default();
+        update(&mut state, Command::ToggleMode);
+        let given = Command::GiveNodes(vec![-1.0, 3.0]);
+        assert_eq!(update(&mut state, given), Redraw::Geometry);
+        assert_eq!((state.spacing, state.nodes), (Spacing::Given, 4));
+        assert_eq!(nodes(&state), [-5.0, -1.0, 3.0, 5.0]);
+        // The interpolants pass through f at each of them.
+        let f = state.exprs.get(Slot::F).clone();
+        let f = |x: f64| f.eval(&[x]);
+        let at = nodes(&state);
+        let hermite = interp::Piecewise::hermite(at.clone(), f, |x| interp::slope(f, x));
+        let spline = interp::Piecewise::spline(at.clone(), f, |x| interp::slope(f, x));
+        for (i, &x) in at.iter().enumerate().take(at.len() - 1) {
+            assert_eq!(hermite.eval_in(i, x), f(x), "{x}");
+            assert_eq!(spline.eval_in(i, x), f(x), "{x}");
+        }
+        // n and b: interp::insert and interp::remove; the ends stay.
+        update(&mut state, Command::Nodes(1));
+        assert_eq!(
+            (nodes(&state), state.nodes),
+            (vec![-5.0, -3.0, -1.0, 3.0, 5.0], 5)
+        );
+        for _ in 0..5 {
+            update(&mut state, Command::Nodes(-1));
+        }
+        assert_eq!((nodes(&state), state.nodes), (vec![-5.0, 5.0], 2));
+        // 9 places as many at Chebyshev points; Given is not a key's.
+        update(&mut state, Command::GiveNodes(vec![0.0]));
+        let ignored = Command::SetSpacing(Spacing::Given);
+        assert_eq!(update(&mut state, ignored), Redraw::None);
+        update(&mut state, Command::SetSpacing(Spacing::Chebyshev));
+        assert_eq!(
+            (state.spacing, state.nodes, state.given.len()),
+            (Spacing::Chebyshev, 3, 0)
+        );
+        // Ctrl leaves them, as it resets the spacing.
+        update(&mut state, Command::GiveNodes(vec![0.0, 1.0]));
+        update(&mut state, Command::ToggleMode);
+        assert_eq!(
+            (state.spacing, state.nodes, state.given.len()),
+            (Spacing::Uniform, 4, 0)
+        );
+        // Nodes not inside the segment, or not increasing, are ignored.
+        for bad in [vec![-5.0], vec![1.0, 0.0], vec![0.0; 99]] {
+            assert_eq!(update(&mut state, Command::GiveNodes(bad)), Redraw::None);
+        }
+        assert_eq!(state.spacing, Spacing::Uniform);
+    }
+
+    #[test]
+    fn another_segment() {
+        let mut state = AppState::default();
+        let moved = Command::SetSegment { a: 0.0, b: 10.0 };
+        assert_eq!(update(&mut state, moved), Redraw::Geometry);
+        assert_eq!(state.plane, Plane::centred(800.0, 700.0, 5.0));
+        update(&mut state, Command::ToggleMode);
+        assert_eq!(state.plane, Plane::centred(800.0, 700.0, 5.0));
+        assert_eq!(
+            nodes(&state),
+            interp::nodes(NodeMode::Uniform, 0.0, 10.0, 6)
+        );
+        // Nodes given by hand give way to as many evenly spaced.
+        update(&mut state, Command::GiveNodes(vec![1.0]));
+        update(&mut state, Command::SetSegment { a: -1.0, b: 1.0 });
+        assert_eq!((state.spacing, state.nodes), (Spacing::Uniform, 3));
+        assert_eq!(nodes(&state), [-1.0, 0.0, 1.0]);
+        for (a, b) in [
+            (1.0, 1.0),
+            (2.0, 1.0),
+            (f64::NAN, 1.0),
+            (0.0, f64::INFINITY),
+        ] {
+            assert_eq!(
+                update(&mut state, Command::SetSegment { a, b }),
+                Redraw::None
+            );
+        }
+        assert_eq!(state.segment, (-1.0, 1.0));
     }
 }

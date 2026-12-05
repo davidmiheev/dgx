@@ -22,7 +22,6 @@
 //! (decision 0003). `i` opens the expression [`editor`] in the window, where
 //! C asked in the terminal; while it is open, every key goes to it.
 
-use crate::SEGMENT;
 use crate::editor;
 use crate::state::{AppState, ArrowTarget, Command, Flag, Mode, Spacing};
 use dgx_math::Axis;
@@ -177,7 +176,7 @@ fn three_d(state: &AppState, key: Key) -> Option<Command> {
 
 /// Keys that act only in 2D.
 fn two_d(state: &AppState, key: Key) -> Option<Command> {
-    let (a, b) = SEGMENT;
+    let (a, b) = state.segment;
     let zoom = |dir| Command::ZoomPlane {
         dir,
         centre: (b + a) / 2.0,

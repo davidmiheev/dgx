@@ -506,10 +506,114 @@ out the exact arithmetic.
 
 ## Phase 5: new features (only after parity)
 
-Export (PNG, then SVG and PDF), multiple views, animation with a time
-variable, CLI and config file (`clap`, `serde`; nodes given by hand and
-another segment of interpolation, from decision 0004), an in-app settings
-screen, web build, and an optional GPU backend ([`GPU.md`](GPU.md)).
+New behaviour is opt-in: with no new option given, every golden scene still
+renders C's frame, unless a decision record says why a default changes. The
+goldens stay frozen.
+
+- [x] **5.1 CLI on `clap`.** The flags move from the hand-written parser to
+  `clap`'s derive API, with the same values, the same checks and the same
+  exit statuses (2 for bad usage, now with clap's messages), plus `--help`
+  and `--version`. `--keys` and `--script` still play in the order given.
+  New: `--set <name>=<text>`, repeatable, sets what `i` edits (an expression
+  such as `u`, or `iters`) before the first frame, and refuses what the
+  editor would refuse, with its error. *Exit:* the flag tests pass on the
+  new parser, and `--set` renders the frame the editor gives for the same
+  text, in the tests and in the window. Done: `clap` without colour adds
+  `clap_derive`, `heck` and `strsim` to the lockfile (`clap` itself came with
+  `criterion`), and the stripped release binary grows from 3.9 to 4.4 MB. `--set` goes through `editor::set`, the code behind Enter,
+  and is checked as it is parsed (`editor::check`), so a bad value exits
+  with status 2 and the editor's message before anything starts. The start
+  flags still apply in a fixed order, whatever their order on the line:
+  `--set`, `--data`, `--2d`, `--nodes`, `--spacing`, `--variant`, then
+  `--keys` and `--script` in the order given (clap's indices of their
+  values). Two changes in behaviour: `-h` gives the short help and `--help`
+  the long one, and a missing `--2d` or `--dump` is reported as clap's
+  missing argument. The tests check `--set u=...` and `--set f=...` against
+  the frames the editor gives, every refusal, and `Command::debug_assert`;
+  the smoke script checks `--set` against the editor with `--dump`, and the
+  window started with it.
+- [x] **5.2 Config file** (`serde`, `toml`). `--config <file>` reads the
+  start options and the `--set` values from a TOML file; flags override it.
+  A decision record settles whether a file in the user's config directory is
+  read by default, since that changes what plain `dgraphx` shows. *Exit:* a
+  config file and the flags it stands for render the same frame; unknown keys
+  and bad values are refused with their line. Done: yes, it is read by
+  default ([`decisions/0005-config-file.md`](decisions/0005-config-file.md)):
+  `dgraphx/config.toml` in `$XDG_CONFIG_HOME`, `~/.config`,
+  `~/Library/Application Support` or `%APPDATA%`, with `--config <file>`
+  for another and `--no-config` for none, and `--3d` for a file that starts
+  in 2D. The keys
+  are the flags' names, checked by the same code (`dgx_app::options`), with
+  the line and column of a bad value or an unknown key. A flag replaces its
+  key; `[set]`, `keys` and `script` come before the flags'; a flag for one
+  kind of nodes drops the file's keys for the other. `toml` without its
+  writer adds `serde_spanned`, `toml_writer` and second copies of
+  `toml_datetime` and `winnow` to the lockfile; with 5.3, the stripped
+  release binary grows from 4.4 to 4.7 MB. The tests check each key, the
+  errors' lines, paths from the file's directory, the default path on each
+  system with a fake environment, and the merge rules against the flags'
+  frames; the smoke script gives the window its own `XDG_CONFIG_HOME`, and
+  checks a config file there against the flags it stands for, in the dump
+  and in the window.
+- [x] **5.3 Nodes given by hand and another segment** (the rest of decision
+  0004). `--nodes-at <x,...>` and `--segment <a,b>`, and their config keys;
+  `dgx-math::interp` takes the segment, and the record says what `n`, `b`,
+  `8` and `9` do to nodes given by hand. *Exit:* without them, the 2D
+  goldens; with them, interpolants checked on the nodes given, and the frame
+  against the same nodes reached by keys where keys can reach them. Done
+  ([`decisions/0006-nodes-by-hand-and-segment.md`](decisions/0006-nodes-by-hand-and-segment.md)):
+  `--nodes-at` gives the inner nodes (the ends are nodes, 98 at most, in 2D
+  only); `n` splits the widest gap and `b` takes out the inner node closest
+  to its neighbours (`interp::insert` and `interp::remove`, rules in place
+  of C's `rand()`), and `8`, `9` and `Ctrl` return to evenly spaced or
+  Chebyshev nodes. `interp::nodes` already took the ends; `--segment` sets
+  them in `AppState`, moves the marks and the graph of `f`, centres a fresh
+  view on its middle (`Plane::centred`, C's view for `[-5, 5]`) and stays
+  after `Ctrl`; the BVP keeps `[0, 1]`. The 2D goldens pass unchanged
+  (`Spacing::Given` replays as C's node mode 2). The tests check the
+  interpolants through `f` at the nodes given, `--nodes-at 0` with `n n`
+  and `--nodes-at 1` with `n n 8` against `--nodes 5`, `b`'s choice, and
+  `--segment -5,5` against no segment; the smoke script checks `--nodes-at`
+  with keys against `--nodes 5`, and a segment with nodes given by hand in
+  the window against the dump.
+- [ ] **5.4 PNG export from the window.** `--dump` already writes PNG and
+  PPM. A key saves the frame on screen, at the display's scale, to a new
+  numbered file in the working directory, and the window says where.
+  *Exit:* the file equals `--dump` of the same state, in the smoke script.
+- [ ] **5.5 SVG and PDF export.** A decision record first: 2D frames are
+  lines, circles and text and map to vectors directly; 3D frames are
+  depth-buffered triangles, which vectors can only approximate (sorted
+  polygons) or carry as an embedded image. `--dump` and the export key take
+  `.svg` and `.pdf`. *Exit:* what the record sets; at least every 2D variant
+  exports to both, and the SVG, rasterized back, matches the frame within
+  the record's tolerance.
+- [ ] **5.6 Animation.** A time variable in expressions (a decision record
+  names it: `t` is the curves' parameter), a key to play and pause, and
+  `--time` for `--dump`. Frames keep the 30 fps pacing, coarse while
+  playing if `R` is on. *Exit:* a frame at a given time equals the frame of
+  the expressions with that time written in.
+- [ ] **5.7 Multiple views.** A decision record: views side by side in one
+  window or in several windows; what they share (expressions, nodes) and
+  what each has (mode, variant, camera). *Exit:* each view renders the
+  frame its state renders alone at the view's size.
+- [ ] **5.8 Variant 1 with `v` and `w`.** A toggle draws all three surfaces
+  in one depth buffer; off by default, as in C (step 3.6). *Exit:* off, the
+  goldens; on, each surface where it is in front, checked against frames of
+  one surface at a time.
+- [ ] **5.9 Scalable font.** Text at any display scale, not only whole
+  multiples of C's bitmap font, and room for non-ASCII. *Exit:* scale 1
+  keeps the goldens' text; at scale 1.5 the text is checked in the smoke
+  script.
+- [ ] **5.10 In-app settings screen** (option C of decision 0004). A screen
+  like the expression editor for the node count, spacing, nodes given by
+  hand and the segment, while the app runs. *Exit:* each setting made on
+  the screen renders the frame its flag renders.
+- [ ] **5.11 Web build.** `wasm32` with winit's web backend and a canvas,
+  on one thread first (no cross-origin isolation needed), `data.txt` by
+  upload. *Exit:* every variant of both modes runs in a browser, and CI
+  builds the wasm target.
+- [ ] **5.12 GPU backend: decide.** [`GPU.md`](GPU.md)'s G0, with 4.8's
+  frame times and the same at 4K. A yes adds G1-G7 here as steps.
 
 ## Open decisions
 
@@ -520,7 +624,12 @@ screen, web build, and an optional GPU backend ([`GPU.md`](GPU.md)).
 | Default camera mode: trackball or turntable | 3.4 | `docs/decisions/0003-camera-mode.md` |
 | Whether variant 1 also draws `v` and `w` | 3.6 | the checklist: only `u`, as in C |
 | CLI flags or in-app settings at start-up | 4.7 | `docs/decisions/0004-start-up-options.md` |
-| GPU backend, yes or no | after 4.8 | [`GPU.md`](GPU.md), step G0 |
+| Read a config file by default | 5.2 | `docs/decisions/0005-config-file.md`: yes |
+| What keys do to nodes given by hand | 5.3 | `docs/decisions/0006-nodes-by-hand-and-segment.md` |
+| Vector export of 3D frames | 5.5 | |
+| The time variable's name | 5.6 | |
+| Views in one window or several | 5.7 | |
+| GPU backend, yes or no | 5.12 | [`GPU.md`](GPU.md), step G0 |
 
 ## Conventions
 

@@ -72,6 +72,19 @@ impl Target {
         }
     }
 
+    /// The name `--set` takes: the slot's (`u`, `cx`) or `iters`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Target::Expr(slot) => slot.name(),
+            Target::Iters => "iters",
+        }
+    }
+
+    /// The target called `name`.
+    pub fn from_name(name: &str) -> Option<Target> {
+        Self::ALL.into_iter().find(|target| target.name() == name)
+    }
+
     /// The name before the text: `u(x, y)`, `cx(t)`, `iters`.
     pub fn label(self) -> String {
         match self {
@@ -236,15 +249,7 @@ fn submit(state: &mut AppState) -> Redraw {
     if editor.text.trim().is_empty() || editor.text == editor.target.current(state) {
         return Redraw::Overlay;
     }
-    let result = match editor.target {
-        Target::Expr(slot) => state.exprs.set(slot, editor.text.clone()),
-        Target::Iters => parse_iters(&editor.text).map(|n| {
-            state.max_iter = n;
-            // As C: the solvers run again, and the polyhedron is read again.
-            state.recompute = true;
-        }),
-    };
-    match result {
+    match set(state, editor.target, &editor.text) {
         Ok(()) => {
             state.epoch += 1;
             Redraw::Geometry
@@ -261,6 +266,29 @@ fn submit(state: &mut AppState) -> Redraw {
 
 /// A sweep cap: a whole number from 1 to C's `INT_MAX`, spaces around it
 /// allowed.
+/// Give `target` the value `text`, as Enter does: an expression that
+/// compiles, or a whole number of sweeps above 0. On an error nothing
+/// changes, and the error says where the text went wrong. Unlike Enter, it
+/// does not bump the epoch.
+pub fn set(state: &mut AppState, target: Target, text: &str) -> Result<(), ParseError> {
+    match target {
+        Target::Expr(slot) => state.exprs.set(slot, text.to_owned()),
+        Target::Iters => parse_iters(text).map(|n| {
+            state.max_iter = n;
+            // As C: the solvers run again, and the polyhedron is read again.
+            state.recompute = true;
+        }),
+    }
+}
+
+/// Whether [`set`] would take `text` for `target`.
+pub fn check(target: Target, text: &str) -> Result<(), ParseError> {
+    match target {
+        Target::Expr(slot) => slot.compile(text).map(drop),
+        Target::Iters => parse_iters(text).map(drop),
+    }
+}
+
 fn parse_iters(text: &str) -> Result<usize, ParseError> {
     let start = text.len() - text.trim_start().len();
     let digits = text.trim();
@@ -522,6 +550,32 @@ mod tests {
             "the solvers run again"
         );
         assert_eq!(state.max_iter, 100);
+    }
+
+    #[test]
+    fn targets_have_names_to_set_them_by() {
+        for target in Target::ALL {
+            assert_eq!(Target::from_name(target.name()), Some(target));
+        }
+        assert_eq!(Target::from_name("iters"), Some(Target::Iters));
+        assert_eq!(Target::from_name("u(x, y)"), None);
+
+        // check says what set does, and a refused value changes nothing.
+        let mut state = AppState::default();
+        for (target, text, ok) in [
+            (Target::Expr(Slot::V), "x-y", true),
+            (Target::Expr(Slot::V), "x-t", false),
+            (Target::Iters, "7", true),
+            (Target::Iters, "-7", false),
+        ] {
+            let before = state.clone();
+            assert_eq!(check(target, text).is_ok(), ok, "{text}");
+            assert_eq!(set(&mut state, target, text), check(target, text));
+            if !ok {
+                assert_eq!(state, before, "{text}");
+            }
+        }
+        assert_eq!((state.exprs.source(Slot::V), state.max_iter), ("x-y", 7));
     }
 
     #[test]
